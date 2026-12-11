@@ -1,9 +1,19 @@
 package com.maya.assistant
 
+import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.SharedPreferences
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.AlarmClock
+import android.provider.ContactsContract
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
@@ -14,6 +24,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
@@ -21,18 +32,31 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var key: EditText
     private lateinit var input: EditText
+    private var tts: TextToSpeech? = null
+    private var speakReply = false
+    private var pendingCall: String? = null
+    private var torchOn = false
     private val history = JSONArray()
     private val model = "gemini-3.5-flash-lite"
     private val apps = mapOf(
         "instagram" to "com.instagram.android",
         "whatsapp" to "com.whatsapp",
         "youtube" to "com.google.android.youtube",
-        "chrome" to "com.android.chrome"
+        "chrome" to "com.android.chrome",
+        "gmail" to "com.google.android.gm",
+        "maps" to "com.google.android.apps.maps",
+        "telegram" to "org.telegram.messenger",
+        "spotify" to "com.spotify.music"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+        tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.language = Locale("hi", "IN")
+            }
+        }
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setPadding(32, 96, 32, 32)
@@ -51,18 +75,27 @@ class MainActivity : Activity() {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         input = EditText(this)
-        input.hint = "Maya se kuch likho"
+        input.hint = "Likho ya Mic dabao"
+        val mic = Button(this)
+        mic.text = "Mic"
         val btn = Button(this)
         btn.text = "Send"
         row.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(mic)
         row.addView(btn)
         root.addView(title)
         root.addView(key)
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(row)
         setContentView(root)
-        say("Maya: Namaste! Upar API key daalo, phir 'youtube kholo' ya koi sawal likho.")
-        btn.setOnClickListener { send(prefs) }
+        say("Maya: Namaste! Upar API key daalo. Mic dabake bolo, jaise: riyaz ko call karo, 5 minute ka timer lagao, torch on karo, youtube kholo.")
+        btn.setOnClickListener { send() }
+        mic.setOnClickListener { listen() }
+    }
+
+    override fun onDestroy() {
+        tts?.shutdown()
+        super.onDestroy()
     }
 
     private fun say(s: String) {
@@ -70,31 +103,205 @@ class MainActivity : Activity() {
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
-    private fun send(prefs: SharedPreferences) {
+    private fun reply(s: String) {
+        say("Maya: " + s)
+        if (speakReply) tts?.speak(s, TextToSpeech.QUEUE_FLUSH, null, "maya")
+    }
+
+    private fun send() {
         val t = input.text.toString().trim()
         if (t.isEmpty()) return
-        val k = key.text.toString().trim()
-        prefs.edit().putString("key", k).apply()
         input.setText("")
-        say("Tum: " + t)
-        val opened = openApp(t)
-        if (opened != null) {
-            say("Maya: " + opened)
-            return
-        }
-        if (k.isEmpty()) {
-            say("Maya: Pehle upar API key daalo.")
-            return
-        }
-        thread {
-            val r = ask(t, k)
-            runOnUiThread { say("Maya: " + r) }
+        speakReply = false
+        process(t)
+    }
+
+    private fun listen() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+        i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Boliye...")
+        try {
+            startActivityForResult(i, 100)
+        } catch (e: ActivityNotFoundException) {
+            say("Maya: Is phone par voice input nahi mila.")
         }
     }
 
-    private fun openApp(text: String): String? {
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 100 && resultCode == Activity.RESULT_OK) {
+            val t = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (t != null) {
+                speakReply = true
+                process(t)
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val name = pendingCall
+        pendingCall = null
+        if (name != null) {
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                reply(callByName(name))
+            } else {
+                reply("Contacts ki permission nahi mili.")
+            }
+        }
+    }
+
+    private fun process(t: String) {
+        val k = key.text.toString().trim()
+        getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putString("key", k).apply()
+        say("Tum: " + t)
+        val r = quick(t)
+        if (r != null) {
+            reply(r)
+            return
+        }
+        if (k.isEmpty()) {
+            reply("Pehle upar API key daalo.")
+            return
+        }
+        thread {
+            val a = ask(t, k)
+            runOnUiThread { reply(a) }
+        }
+    }
+
+    private fun quick(text: String): String? {
         val low = text.lowercase()
-        if (!(low.contains("kholo") || low.contains("open"))) return null
+        if (low.contains("torch") || low.contains("flashlight") || low.contains("flash light")) return torch(low)
+        if (low.contains("timer")) return timer(low)
+        if (low.contains("alarm")) return alarm(low)
+        if (low.contains("call") || low.contains("phone lagao") || low.contains("phone karo")) return call(low)
+        return openApp(low)
+    }
+
+    private fun torch(low: String): String {
+        val on = when {
+            low.contains(" off") || low.contains("band") || low.contains("bujha") -> false
+            low.contains(" on") || low.contains("jala") || low.contains("chalu") || low.contains("start") -> true
+            else -> !torchOn
+        }
+        try {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            var id: String? = null
+            for (c in cm.cameraIdList) {
+                val ch = cm.getCameraCharacteristics(c)
+                if (ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true) {
+                    id = c
+                    break
+                }
+            }
+            if (id == null) return "Is phone mein torch nahi mila."
+            cm.setTorchMode(id, on)
+            torchOn = on
+            return if (on) "Torch on kar di." else "Torch band kar di."
+        } catch (e: Exception) {
+            return "Torch error: " + e.message
+        }
+    }
+
+    private fun timer(low: String): String {
+        val m = Regex("(\\d+)\\s*(second|sec|minute|min|mint|ghanta|ghante|hour|hr)").find(low)
+            ?: return "Kitne minute ka timer? Jaise: 5 minute ka timer lagao."
+        val n = m.groupValues[1].toInt()
+        val u = m.groupValues[2]
+        val secs = when {
+            u.startsWith("sec") -> n
+            u.startsWith("min") -> n * 60
+            else -> n * 3600
+        }
+        val i = Intent(AlarmClock.ACTION_SET_TIMER)
+        i.putExtra(AlarmClock.EXTRA_LENGTH, secs)
+        i.putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        try {
+            startActivity(i)
+            return "" + n + " " + u + " ka timer laga diya."
+        } catch (e: Exception) {
+            return "Timer error: " + e.message
+        }
+    }
+
+    private fun alarm(low: String): String {
+        val m = Regex("(\\d{1,2})(?:[:.](\\d{2}))?").find(low)
+            ?: return "Kitne baje ka alarm? Jaise: subah 6 baje ka alarm lagao."
+        var h = m.groupValues[1].toInt()
+        val min = if (m.groupValues[2].isEmpty()) 0 else m.groupValues[2].toInt()
+        val pm = low.contains("shaam") || low.contains("raat") || low.contains("dopahar") ||
+            low.contains(" pm") || low.contains("p.m")
+        if (pm && h < 12) h += 12
+        if (low.contains("raat") && h == 12) h = 0
+        if (h > 23 || min > 59) return "Time samajh nahi aaya."
+        val i = Intent(AlarmClock.ACTION_SET_ALARM)
+        i.putExtra(AlarmClock.EXTRA_HOUR, h)
+        i.putExtra(AlarmClock.EXTRA_MINUTES, min)
+        i.putExtra(AlarmClock.EXTRA_MESSAGE, "Maya")
+        i.putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        try {
+            startActivity(i)
+            return "Alarm " + String.format("%02d:%02d", h, min) + " par laga diya."
+        } catch (e: Exception) {
+            return "Alarm error: " + e.message
+        }
+    }
+
+    private fun call(low: String): String {
+        val digits = low.filter { it.isDigit() || it == '+' }
+        if (digits.length >= 10) return startCall(digits)
+        val stop = setOf("maya", "ko", "call", "karo", "kro", "kar", "do", "dena", "lagao",
+            "lagana", "phone", "please", "plz", "mujhe", "se")
+        val name = low.split(" ").filter { it.isNotBlank() && it !in stop }.joinToString(" ").trim()
+        if (name.isEmpty()) return "Kisko call karna hai? Jaise: riyaz ko call karo."
+        val ok = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        if (!ok) {
+            pendingCall = name
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), 7)
+            return "Contacts aur phone ki permission Allow karo."
+        }
+        return callByName(name)
+    }
+
+    private fun callByName(name: String): String {
+        val c = contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
+            arrayOf("%" + name + "%"),
+            null
+        )
+        var num: String? = null
+        var found = ""
+        if (c != null) {
+            c.use {
+                if (it.moveToFirst()) {
+                    found = it.getString(0)
+                    num = it.getString(1)
+                }
+            }
+        }
+        val n = num ?: return "'" + name + "' naam ka contact nahi mila."
+        val r = startCall(n)
+        return if (r.startsWith("Call laga")) found + " ko call laga rahi hoon." else r
+    }
+
+    private fun startCall(num: String): String {
+        val granted = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        val action = if (granted) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        val i = Intent(action, Uri.fromParts("tel", num, null))
+        try {
+            startActivity(i)
+            return "Call laga rahi hoon."
+        } catch (e: Exception) {
+            return "Call error: " + e.message
+        }
+    }
+
+    private fun openApp(low: String): String? {
+        if (!(low.contains("kholo") || low.contains("open") || low.contains("chalao"))) return null
         for ((name, pkg) in apps) {
             if (low.contains(name)) {
                 val i = packageManager.getLaunchIntentForPackage(pkg)
