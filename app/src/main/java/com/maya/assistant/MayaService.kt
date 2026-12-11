@@ -1,0 +1,100 @@
+package com.maya.assistant
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Intent
+import android.graphics.Path
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+
+class MayaService : AccessibilityService() {
+    companion object {
+        var instance: MayaService? = null
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var auto = false
+    private var intervalMs = 8000L
+    private var endAt = 0L
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!auto) return
+            if (SystemClock.elapsedRealtime() > endAt) {
+                auto = false
+                return
+            }
+            swipe(true)
+            handler.postDelayed(this, intervalMs)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {}
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        stopAuto()
+        instance = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (auto && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.action == KeyEvent.ACTION_DOWN) stopAuto()
+            return true
+        }
+        return false
+    }
+
+    fun swipe(next: Boolean) {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        val p = Path()
+        if (next) {
+            p.moveTo(w / 2, h * 0.75f)
+            p.lineTo(w / 2, h * 0.25f)
+        } else {
+            p.moveTo(w / 2, h * 0.25f)
+            p.lineTo(w / 2, h * 0.75f)
+        }
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(p, 0, 250))
+            .build()
+        dispatchGesture(g, null, null)
+    }
+
+    fun goBack() {
+        performGlobalAction(GLOBAL_ACTION_BACK)
+    }
+
+    fun goHome() {
+        performGlobalAction(GLOBAL_ACTION_HOME)
+    }
+
+    fun goRecents() {
+        performGlobalAction(GLOBAL_ACTION_RECENTS)
+    }
+
+    fun startAuto(sec: Int) {
+        intervalMs = sec * 1000L
+        endAt = SystemClock.elapsedRealtime() + 15 * 60 * 1000L
+        auto = true
+        handler.removeCallbacks(tick)
+        handler.postDelayed(tick, intervalMs)
+    }
+
+    fun stopAuto() {
+        auto = false
+        handler.removeCallbacks(tick)
+    }
+}

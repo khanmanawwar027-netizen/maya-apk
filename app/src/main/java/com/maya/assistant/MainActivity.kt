@@ -12,6 +12,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.ContactsContract
+import android.provider.Settings
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.text.InputType
@@ -173,11 +176,103 @@ class MainActivity : Activity() {
 
     private fun quick(text: String): String? {
         val low = text.lowercase()
+        val ctl = control(low)
+        if (ctl != null) return ctl
         if (low.contains("torch") || low.contains("flashlight") || low.contains("flash light")) return torch(low)
         if (low.contains("timer")) return timer(low)
         if (low.contains("alarm")) return alarm(low)
         if (low.contains("call") || low.contains("phone lagao") || low.contains("phone karo")) return call(low)
         return openApp(low)
+    }
+
+    private fun svc(): MayaService? = MayaService.instance
+
+    private fun needSvc(): String {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (e: Exception) {
+        }
+        return "Accessibility settings mein Maya ko ON karo, phir wapas aakar dobara bolo."
+    }
+
+    private fun later(ms: Long, f: () -> Unit) {
+        Handler(Looper.getMainLooper()).postDelayed({ f() }, ms)
+    }
+
+    private fun secsIn(low: String): Int {
+        val m = Regex("[0-9]+").find(low)
+        val n = m?.value?.toIntOrNull() ?: 8
+        return n.coerceIn(3, 60)
+    }
+
+    private fun openReels(low: String): String {
+        val useYt = !low.contains("insta") &&
+            (low.contains("youtube") || low.contains("shorts") || low.contains("short "))
+        val uri = if (useYt) "https://www.youtube.com/shorts" else "https://www.instagram.com/reels/"
+        val pkg = if (useYt) "com.google.android.youtube" else "com.instagram.android"
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+        i.setPackage(pkg)
+        try {
+            startActivity(i)
+            return if (useYt) "YouTube Shorts khol diye." else "Instagram Reels khol diye."
+        } catch (e: Exception) {
+            return "Reels nahi khul paaye: " + e.message
+        }
+    }
+
+    private fun control(low: String): String? {
+        val isStop = low.contains("stop") || low.contains("ruko") || low.contains("band")
+        if (low.contains("auto") && isStop) {
+            val s = svc() ?: return needSvc()
+            s.stopAuto()
+            return "Auto scroll band kar diya."
+        }
+        val reelsOpen = (low.contains("reel") || low.contains("shorts") || low.contains("short ")) &&
+            (low.contains("kholo") || low.contains("open") || low.contains("chalao") || low.contains("dekho"))
+        val autoWanted = low.contains("auto") || low.contains("scroll")
+        if (reelsOpen) {
+            val msg = openReels(low)
+            if (!autoWanted) return msg
+            val s = svc() ?: return msg + " " + needSvc()
+            val sec = secsIn(low)
+            later(4000) { s.startAuto(sec) }
+            return msg + " Auto scroll " + sec + " second par shuru hoga. Band karne ke liye Volume Down dabao."
+        }
+        if (low.contains("auto") && low.contains("scroll")) {
+            val s = svc() ?: return needSvc()
+            val sec = secsIn(low)
+            moveTaskToBack(true)
+            later(1200) { s.startAuto(sec) }
+            return "Auto scroll " + sec + " second par shuru. Band karne ke liye Volume Down dabao."
+        }
+        val prev = low.contains("pichla") || low.contains("pichli") || low.contains("previous reel") ||
+            low.contains("previous short") ||
+            (low.contains("scroll") && (low.contains("peeche") || low.contains("upar") || low.contains("back")))
+        val next = low.contains("scroll") || low.contains("agla reel") || low.contains("agli reel") ||
+            low.contains("next reel") || low.contains("next short") || low.contains("agla short")
+        if (prev || next) {
+            val s = svc() ?: return needSvc()
+            moveTaskToBack(true)
+            later(1000) { s.swipe(!prev) }
+            return if (prev) "Pichla reel." else "Agla reel."
+        }
+        if (low.contains("home jao") || low.contains("home screen") || low == "home") {
+            val s = svc() ?: return needSvc()
+            s.goHome()
+            return "Home par aa gayi."
+        }
+        if (low.contains("back jao") || low.contains("wapas jao") || low.contains("peeche jao") || low == "back") {
+            val s = svc() ?: return needSvc()
+            moveTaskToBack(true)
+            later(900) { s.goBack() }
+            return "Peeche gayi."
+        }
+        if (low.contains("recent apps") || low.contains("recents")) {
+            val s = svc() ?: return needSvc()
+            s.goRecents()
+            return "Recent apps khol diye."
+        }
+        return null
     }
 
     private fun torch(low: String): String {
