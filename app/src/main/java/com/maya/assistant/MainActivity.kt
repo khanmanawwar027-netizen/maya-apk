@@ -416,7 +416,7 @@ class MainActivity : Activity() {
         history.put(JSONObject().put("role", "user")
             .put("parts", JSONArray().put(JSONObject().put("text", text))))
         try {
-            val sys = "Tu Maya hai, Jarvis jaisa phone assistant. Hinglish me chhote, saaf jawab de. Markdown ya emoji mat use kar."
+            val sys = "Tu Maya hai, Jarvis jaisa phone assistant. Hinglish me chhote, saaf jawab de. Markdown ya emoji mat use kar. Tu phone par khud koi kaam nahi karti jab tak app ka command na chale. Agar user message bhejne, call, app kholne ya koi aur phone ka kaam maange aur wo tujhse na ho paaye, to saaf bol ki ye nahi hua aur command dobara likhne ko bol. Kabhi mat bol ki message bhej diya ya kaam ho gaya."
             val body = JSONObject()
                 .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
                 .put("contents", history)
