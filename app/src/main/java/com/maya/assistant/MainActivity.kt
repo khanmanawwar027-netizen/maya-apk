@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.ContactsContract
@@ -87,13 +88,22 @@ class MainActivity : Activity() {
         row.addView(mic)
         row.addView(btn)
         root.addView(title)
+        val hey = Button(this)
+        hey.text = if (ListenService.running) "Hey Maya: ON (band karne ko dabao)" else "Hey Maya: OFF (chalu karne ko dabao)"
+        hey.setOnClickListener { toggleHey(hey) }
         root.addView(key)
+        root.addView(hey)
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(row)
         setContentView(root)
         say("Maya: Namaste! Upar API key daalo. Mic dabake bolo, jaise: riyaz ko call karo, 5 minute ka timer lagao, torch on karo, youtube kholo.")
         btn.setOnClickListener { send() }
         mic.setOnClickListener { listen() }
+        val c0 = intent?.getStringExtra("cmd")
+        if (c0 != null) {
+            intent.removeExtra("cmd")
+            runCmd(c0)
+        }
     }
 
     override fun onDestroy() {
@@ -335,6 +345,45 @@ class MainActivity : Activity() {
         }
         if (msg.isEmpty()) return name + " ki chat khol di."
         return name + " ki chat khol di, message likha hua hai. Bhejne ke liye send karo bolo ya Send dabao."
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val c = intent?.getStringExtra("cmd")
+        if (c != null) {
+            intent.removeExtra("cmd")
+            runCmd(c)
+        }
+    }
+
+    private fun runCmd(c: String) {
+        speakReply = true
+        process(c)
+    }
+
+    private fun toggleHey(b: Button) {
+        if (ListenService.running) {
+            startService(Intent(this, ListenService::class.java).setAction("STOP"))
+            b.text = "Hey Maya: OFF (chalu karne ko dabao)"
+            return
+        }
+        val need = ArrayList<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (need.isNotEmpty()) {
+            requestPermissions(need.toTypedArray(), 9)
+            say("Maya: Mic aur notification ki permission Allow karo, phir button dobara dabao.")
+            return
+        }
+        startForegroundService(Intent(this, ListenService::class.java))
+        b.text = "Hey Maya: ON (band karne ko dabao)"
+        say("Maya: Ab 'maya youtube kholo' bolke command do.")
     }
 
     private fun torch(low: String): String {
