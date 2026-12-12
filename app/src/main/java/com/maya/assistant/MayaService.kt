@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 
 class MayaService : AccessibilityService() {
     companion object {
@@ -71,6 +72,36 @@ class MayaService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(p, 0, 250))
             .build()
         dispatchGesture(g, null, null)
+    }
+
+    fun clickByLabel(labels: List<String>): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val n = findNode(root, labels) ?: return false
+        var cur: AccessibilityNodeInfo? = n
+        while (cur != null) {
+            if (cur.isClickable) {
+                return cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+            cur = cur.parent
+        }
+        return false
+    }
+
+    private fun findNode(n: AccessibilityNodeInfo?, labels: List<String>): AccessibilityNodeInfo? {
+        if (n == null) return null
+        val d = n.contentDescription?.toString()?.lowercase() ?: ""
+        val t = n.text?.toString()?.lowercase() ?: ""
+        for (l in labels) {
+            if (d == l || d.startsWith(l + ",") || d.startsWith(l + " ") || t == l) {
+                if (d.startsWith("reels tray")) continue
+                return n
+            }
+        }
+        for (i in 0 until n.childCount) {
+            val r = findNode(n.getChild(i), labels)
+            if (r != null) return r
+        }
+        return null
     }
 
     fun goBack() {

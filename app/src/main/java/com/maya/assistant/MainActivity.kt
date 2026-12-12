@@ -232,10 +232,13 @@ class MainActivity : Activity() {
         val autoWanted = low.contains("auto") || low.contains("scroll")
         if (reelsOpen) {
             val msg = openReels(low)
+            val s0 = svc()
+            val insta = low.contains("insta") || !(low.contains("youtube") || low.contains("shorts") || low.contains("short "))
+            if (s0 != null && insta) later(4500) { s0.clickByLabel(listOf("reels")) }
             if (!autoWanted) return msg
             val s = svc() ?: return msg + " " + needSvc()
             val sec = secsIn(low)
-            later(4000) { s.startAuto(sec) }
+            later(8000) { s.startAuto(sec) }
             return msg + " Auto scroll " + sec + " second par shuru hoga. Band karne ke liye Volume Down dabao."
         }
         if (low.contains("auto") && low.contains("scroll")) {
