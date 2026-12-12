@@ -176,6 +176,8 @@ class MainActivity : Activity() {
 
     private fun quick(text: String): String? {
         val low = text.lowercase()
+        val wa = whatsapp(text, low)
+        if (wa != null) return wa
         val ctl = control(low)
         if (ctl != null) return ctl
         if (low.contains("torch") || low.contains("flashlight") || low.contains("flash light")) return torch(low)
@@ -276,6 +278,63 @@ class MainActivity : Activity() {
             return "Recent apps khol diye."
         }
         return null
+    }
+
+    private fun contactNumber(name: String): String? {
+        val c = contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
+            arrayOf("%" + name + "%"),
+            null
+        )
+        var num: String? = null
+        if (c != null) {
+            c.use {
+                if (it.moveToFirst()) num = it.getString(0)
+            }
+        }
+        return num
+    }
+
+    private fun waDigits(raw: String): String {
+        var d = raw.filter { it.isDigit() }
+        if (d.length == 11 && d.startsWith("0")) d = d.substring(1)
+        if (d.length == 10) d = "91" + d
+        return d
+    }
+
+    private fun whatsapp(text: String, low: String): String? {
+        if (low.contains("send karo") || low.contains("bhej do") || low == "send") {
+            val s = svc() ?: return needSvc()
+            moveTaskToBack(true)
+            later(1200) { s.clickInApp("com.whatsapp", listOf("send")) }
+            return "Send dabane ki koshish kar rahi hoon. WhatsApp chat khuli honi chahiye."
+        }
+        if (!low.contains("whatsapp")) return null
+        val ko = low.indexOf(" ko ")
+        if (ko < 1) return null
+        val name = low.substring(0, ko).replace("maya", "").trim()
+        if (name.isEmpty()) return null
+        var msg = ""
+        val ki = low.indexOf(" ki ", ko)
+        if (ki >= 0) msg = text.substring(ki + 4).trim()
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 8)
+            return "Contacts ki permission Allow karo, phir dobara bolo."
+        }
+        val raw = contactNumber(name) ?: return "Is naam ka contact nahi mila: " + name
+        var uri = "https://wa.me/" + waDigits(raw)
+        if (msg.isNotEmpty()) uri += "?text=" + Uri.encode(msg)
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+        i.setPackage("com.whatsapp")
+        try {
+            startActivity(i)
+        } catch (e: Exception) {
+            return "WhatsApp nahi khul paaya: " + e.message
+        }
+        if (msg.isEmpty()) return name + " ki chat khol di."
+        return name + " ki chat khol di, message likha hua hai. Bhejne ke liye send karo bolo ya Send dabao."
     }
 
     private fun torch(low: String): String {

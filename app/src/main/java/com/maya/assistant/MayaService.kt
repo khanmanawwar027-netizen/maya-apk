@@ -104,6 +104,12 @@ class MayaService : AccessibilityService() {
         return null
     }
 
+    fun clickInApp(pkg: String, labels: List<String>): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != pkg) return false
+        return clickByLabel(labels)
+    }
+
     fun goBack() {
         performGlobalAction(GLOBAL_ACTION_BACK)
     }
