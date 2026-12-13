@@ -403,7 +403,15 @@ class MainActivity : Activity() {
 {"name":"go_home","description":"Home screen par jao."},
 {"name":"go_back","description":"Back dabao."},
 {"name":"recent_apps","description":"Recent apps kholo."},
-{"name":"search_youtube","description":"YouTube par gaana ya video search karke kholo.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}
+{"name":"search_youtube","description":"YouTube par gaana ya video search karke kholo.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}},
+{"name":"volume","description":"Volume badhao, kam karo ya mute.","parameters":{"type":"object","properties":{"direction":{"type":"string","enum":["up","down","mute"]},"steps":{"type":"integer"}},"required":["direction"]}},
+{"name":"battery","description":"Battery kitni hai aur charge ho rahi hai ya nahi."},
+{"name":"sms_draft","description":"Contact ke liye SMS likh do. Bheja nahi jata, user khud Send dabata hai.","parameters":{"type":"object","properties":{"name":{"type":"string"},"message":{"type":"string"}},"required":["name","message"]}},
+{"name":"navigate","description":"Kisi jagah ka rasta Google Maps me kholo.","parameters":{"type":"object","properties":{"place":{"type":"string"}},"required":["place"]}},
+{"name":"web_search","description":"Google par kuch search karo.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}},
+{"name":"screenshot","description":"Screenshot lo."},
+{"name":"lock_screen","description":"Phone lock karo."},
+{"name":"notifications","description":"Notification panel kholo."}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -469,6 +477,81 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     return "YouTube nahi khul paaya: " + e.message
                 }
+            }
+            "volume" -> {
+                val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                val dir = a.optString("direction")
+                val steps = a.optInt("steps", 3).coerceIn(1, 15)
+                if (dir == "mute") {
+                    am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, android.media.AudioManager.FLAG_SHOW_UI)
+                    return "Volume mute kar diya."
+                }
+                val d = if (dir == "down") android.media.AudioManager.ADJUST_LOWER else android.media.AudioManager.ADJUST_RAISE
+                for (k in 0 until steps) {
+                    val fl = if (k == steps - 1) android.media.AudioManager.FLAG_SHOW_UI else 0
+                    am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, d, fl)
+                }
+                return if (dir == "down") "Volume kam kar diya." else "Volume badha diya."
+            }
+            "battery" -> {
+                val bm = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+                val lvl = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                return "Battery " + lvl + " percent hai" + (if (bm.isCharging) ", charge ho rahi hai." else ".")
+            }
+            "sms_draft" -> {
+                val n = a.optString("name")
+                val msg = a.optString("message", "")
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 10)
+                    return "Contacts ki permission Allow karo, phir dobara bolo."
+                }
+                val num = contactNumber(n.lowercase()) ?: return "Is naam ka contact nahi mila: " + n
+                val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + num))
+                i.putExtra("sms_body", msg)
+                try {
+                    startActivity(i)
+                    return n + " ke liye SMS likh diya. Bhejne ke liye Send khud dabao."
+                } catch (e: Exception) {
+                    return "SMS app nahi khula: " + e.message
+                }
+            }
+            "navigate" -> {
+                val place = a.optString("place")
+                val i = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(place)))
+                i.setPackage("com.google.android.apps.maps")
+                try {
+                    startActivity(i)
+                    return place + " ka rasta Google Maps me khol diya."
+                } catch (e: Exception) {
+                    return "Google Maps nahi khul paaya: " + e.message
+                }
+            }
+            "web_search" -> {
+                val q = a.optString("query")
+                val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q)))
+                try {
+                    startActivity(i)
+                    return q + " search kar diya."
+                } catch (e: Exception) {
+                    return "Browser nahi khul paaya: " + e.message
+                }
+            }
+            "screenshot" -> {
+                val s = svc() ?: return needSvc()
+                moveTaskToBack(true)
+                later(900) { s.globalAct(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) }
+                return "Screenshot le rahi hoon."
+            }
+            "lock_screen" -> {
+                val s = svc() ?: return needSvc()
+                s.globalAct(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+                return "Phone lock kar diya."
+            }
+            "notifications" -> {
+                val s = svc() ?: return needSvc()
+                moveTaskToBack(true)
+                later(700) { s.globalAct(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) }
+                return "Notification panel khol diya."
             }
         }
         return "Ye kaam Maya ke paas nahi hai: " + name

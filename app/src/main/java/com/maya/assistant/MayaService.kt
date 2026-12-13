@@ -110,6 +110,10 @@ class MayaService : AccessibilityService() {
         return clickByLabel(labels)
     }
 
+    fun globalAct(code: Int) {
+        performGlobalAction(code)
+    }
+
     fun goBack() {
         performGlobalAction(GLOBAL_ACTION_BACK)
     }
