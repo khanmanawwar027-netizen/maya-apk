@@ -29,6 +29,7 @@ class ListenService : Service() {
     private var rec: SpeechRecognizer? = null
     private val h = Handler(Looper.getMainLooper())
     private var armed = false
+    private var coolUntil = 0L
     private var cpuLock: PowerManager.WakeLock? = null
     private val wake = listOf("maya", "maia", "maiya", "mayaa", "mya", "maaya", "माया")
     private val again = Runnable { startListening() }
@@ -137,6 +138,11 @@ class ListenService : Service() {
             if (armed) {
                 armed = false
                 fire(raw.trim())
+                return
+            }
+            val direct = getSharedPreferences("maya", Context.MODE_PRIVATE).getBoolean("direct_mode", false)
+            if (direct && words.size >= 2 && words.size <= 20 && System.currentTimeMillis() > coolUntil) {
+                fire("[seedha] " + raw.trim())
             }
             return
         }
@@ -161,6 +167,7 @@ class ListenService : Service() {
     }
 
     private fun fire(cmd: String) {
+        coolUntil = System.currentTimeMillis() + 8000L
         try {
             val pm1 = getSystemService(Context.POWER_SERVICE) as PowerManager
             val sw = pm1.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "maya:screen")

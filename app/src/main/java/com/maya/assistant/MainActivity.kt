@@ -166,7 +166,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun process(t: String) {
+    private var fromDirect = false
+
+    private fun process(t0: String) {
+        val t = t0.removePrefix("[seedha] ")
+        fromDirect = t0.startsWith("[seedha] ")
         val k = key.text.toString().trim()
         getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putString("key", k).apply()
         say("Tum: " + t)
@@ -176,8 +180,12 @@ class MainActivity : Activity() {
             return
         }
         thread {
-            val a = agent(t, k)
+            val a = agent(t0, k)
             runOnUiThread {
+                if (a.trim().equals("IGNORE", true)) {
+                    moveTaskToBack(true)
+                    return@runOnUiThread
+                }
                 if (a.startsWith("ERR::")) {
                     val r1 = quick(t)
                     reply(r1 ?: "Gemini se jawab nahi mila: " + a.removePrefix("ERR::").trim())
@@ -455,7 +463,12 @@ class MainActivity : Activity() {
 {"name":"message_alerts","description":"WhatsApp, SMS aur Telegram ke naye message bolkar batana. action on ya off karne ke liye, ya recent se pichle aaye messages batane ke liye.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["on","off","recent"]}},"required":["action"]}},
 {"name":"read_screen","description":"Abhi screen par jo likha hai wo padho. Phir uska chhota saar user ko batao."},
 {"name":"daily_brief","description":"Roz tay waqt par apne aap subah ka brief bolna on ya off karo.","parameters":{"type":"object","properties":{"on":{"type":"boolean"},"hour":{"type":"integer"},"minute":{"type":"integer"}},"required":["on"]}},
-{"name":"open_camera","description":"Camera kholo. mode: photo (peeche ka camera), selfie (aage ka camera) ya video.","parameters":{"type":"object","properties":{"mode":{"type":"string","enum":["photo","selfie","video"]}},"required":["mode"]}}
+{"name":"open_camera","description":"Camera kholo. mode: photo (peeche ka camera), selfie (aage ka camera) ya video.","parameters":{"type":"object","properties":{"mode":{"type":"string","enum":["photo","selfie","video"]}},"required":["mode"]}},
+{"name":"listen_mode","description":"Hey Maya sunne ka tareeka badlo. direct: user bina Maya bole seedha bolega. wake: sirf Maya bolne par sune.","parameters":{"type":"object","properties":{"mode":{"type":"string","enum":["direct","wake"]}},"required":["mode"]}},
+{"name":"remember","description":"User ke baare me ek chhota kaam ka fact yaad rakho (pasand, aadat, naam, rishte). Password, OTP, card ya bank ki cheez kabhi nahi.","parameters":{"type":"object","properties":{"fact":{"type":"string"}},"required":["fact"]}},
+{"name":"recall","description":"Maya ne user ke baare me jo yaad rakha hai wo batao."},
+{"name":"forget","description":"Yaad rakhi hui baat bhulao. fact me us baat ka kuch hissa do, ya all true se sab bhula do.","parameters":{"type":"object","properties":{"fact":{"type":"string"},"all":{"type":"boolean"}}}},
+{"name":"set_style","description":"Maya ke baat karne ka andaaz badlo: dost, formal ya mazaakiya.","parameters":{"type":"object","properties":{"style":{"type":"string","enum":["dost","formal","mazaakiya"]}},"required":["style"]}}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -477,6 +490,9 @@ class MainActivity : Activity() {
     }
 
     private fun execTool(name: String, a: JSONObject): String {
+        if (fromDirect && (name == "send_sms" || name == "sms_draft" || name == "whatsapp_message" || name == "send_whatsapp" || name == "call_contact" || name == "clear_notes" || name == "lock_screen")) {
+            return "Ye kaam seedha bolne par nahi hoga. Pehle Maya bolo, phir command do."
+        }
         when (name) {
             "open_app" -> {
                 val n = a.optString("name")
@@ -793,6 +809,63 @@ class MainActivity : Activity() {
                     return "Camera nahi khul paaya: " + e.message
                 }
             }
+            "listen_mode" -> {
+                val d = a.optString("mode") == "direct"
+                getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putBoolean("direct_mode", d).apply()
+                return if (d) "Ab seedha bologe tab bhi sunungi. Aas-paas ki baat ya TV bhi sunai de sakti hai. Call aur message ke liye Maya bolna padega." else "Ab sirf Maya bolne par sunungi."
+            }
+            "remember" -> {
+                val fact = a.optString("fact").trim()
+                if (fact.isEmpty()) return "Kya yaad rakhun?"
+                val f = loadFacts()
+                for (i in 0 until f.length()) {
+                    if (f.getString(i).equals(fact, true)) return "Ye pehle se yaad hai."
+                }
+                if (f.length() >= 30) f.remove(0)
+                f.put(fact)
+                getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putString("facts", f.toString()).apply()
+                return "Yaad rakh liya: " + fact
+            }
+            "recall" -> {
+                val f = loadFacts()
+                if (f.length() == 0) return "Abhi tak mujhe tumhare baare me kuch khaas yaad nahi hai."
+                val sb = StringBuilder()
+                for (i in 0 until f.length()) {
+                    sb.append(i + 1).append(". ").append(f.getString(i)).append("  ")
+                }
+                return sb.toString()
+            }
+            "forget" -> {
+                val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+                if (a.optBoolean("all", false)) {
+                    prefs.edit().remove("facts").apply()
+                    return "Sab bhula diya."
+                }
+                val kw = a.optString("fact").trim().lowercase()
+                if (kw.isEmpty()) return "Kya bhulaun?"
+                val f = loadFacts()
+                val keep = JSONArray()
+                var removed = 0
+                for (i in 0 until f.length()) {
+                    val v = f.getString(i)
+                    if (v.lowercase().contains(kw)) {
+                        removed++
+                    } else {
+                        keep.put(v)
+                    }
+                }
+                prefs.edit().putString("facts", keep.toString()).apply()
+                return if (removed > 0) "Bhula diya." else "Aisi koi baat yaad nahi thi."
+            }
+            "set_style" -> {
+                val st = a.optString("style", "dost")
+                getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putString("style", st).apply()
+                return when (st) {
+                    "formal" -> "Theek hai, ab seedhe aur formal andaaz me baat karungi."
+                    "mazaakiya" -> "Theek hai, ab thoda mazaak ke saath baat karungi."
+                    else -> "Theek hai, ab dost jaisi baat karungi."
+                }
+            }
         }
         return "Ye kaam Maya ke paas nahi hai: " + name
     }
@@ -842,7 +915,8 @@ class MainActivity : Activity() {
                 "Message bhejne ko kahe to whatsapp_message use kar, wo sirf likhta hai. send_whatsapp tabhi jab user bhejne ko bole. " +
                 "Agar koi kaam kisi tool se nahi ho sakta to saaf bol ki ye abhi nahi ho sakta. Kabhi mat bol ki kaam ho gaya jab tak tool ne na kiya ho. " +
                 "SMS bhejne ko kahe to send_sms use kar, par sirf tab jab naam aur message dono saaf hon, warna pehle user se pooch le. sms_draft sirf tab jab user kahe ki likh do ya khud bhejunga. " +
-                "Abhi ka samay: " + now + "." + jarvisNote()
+                "Agar user ka message [seedha] se shuru ho, to wo hamesha chalne wale mic se aaya hai: sirf tab kaam kar ya jawab de jab wo saaf Maya ke liye command ya sawal ho. Aas-paas ki baat, TV ya adhoori baat ho to sirf IGNORE likh aur kuch mat kar. " +
+                "Abhi ka samay: " + now + "." + jarvisNote() + personalityNote()
             for (step in 0 until 6) {
                 val body = JSONObject()
                     .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
@@ -1107,6 +1181,46 @@ class MainActivity : Activity() {
         } else {
             requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 12)
             sb.append("Calendar ki permission nahi mili. Allow karo to agli baar aaj ke events bhi bataungi.")
+        }
+        return sb.toString()
+    }
+
+    private fun loadFacts(): JSONArray {
+        val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+        return try {
+            JSONArray(prefs.getString("facts", "[]"))
+        } catch (e: Exception) {
+            JSONArray()
+        }
+    }
+
+    private fun personalityNote(): String {
+        val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+        val sb = StringBuilder()
+        sb.append(" Tu sirf command chalane wali nahi, user ki samajhdaar saathi bhi hai. ")
+        sb.append("Jab user suggestion ya raay maange (kya khaun, kya dekhun, kya karun, kaisa laga), to apni khud ki ek saaf raay de aur wajah bata, 2 se 3 chhote vaakyo me. ")
+        sb.append("Haan me haan mat milana: galat lage to vinamrata se seedhi baat bata, par chaploosi ya lecture mat de. ")
+        sb.append("Samay ke hisaab se suggest kar, jaise raat ko aaram ya subah ka plan. Kaam hone ke baad kabhi kabhi, har baar nahi, ek chhota kaam ka suggestion de. ")
+        sb.append("Seehat, paise ya kanoon ke bade faislon me sahi jaankari de aur zaroorat ho to expert se milne ko bol. ")
+        sb.append("Jab user apni pasand, aadat ya zaroori baat bataye jo baad me kaam aaye, tab remember tool se chhota fact save kar. ")
+        sb.append("Password, OTP, card ya bank ki jaankari kabhi save ya repeat mat kar.")
+        if (!prefs.getBoolean("jarvis", false)) {
+            val st = prefs.getString("style", "dost")
+            if (st == "formal") {
+                sb.append(" Andaaz: seedha aur formal.")
+            } else if (st == "mazaakiya") {
+                sb.append(" Andaaz: mazaakiya, halka majaak, par kaam ki baat pehle.")
+            } else {
+                sb.append(" Andaaz: dost jaisa, apnapan wala.")
+            }
+        }
+        val f = loadFacts()
+        if (f.length() > 0) {
+            sb.append(" User ke baare me tu ye jaanti hai: ")
+            for (i in 0 until f.length()) {
+                sb.append(f.getString(i)).append("; ")
+            }
+            sb.append("Inhe suggestion dete waqt kaam me le, par baar baar dohra mat.")
         }
         return sb.toString()
     }
