@@ -446,7 +446,8 @@ class MainActivity : Activity() {
 {"name":"play_song","description":"Gaana seedha chalao (phone ka music app). Na chale to YouTube search khulta hai.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}},
 {"name":"change_voice","description":"Maya ki bolne ki awaaz badlo. next_voice ya previous_voice: phone ki awaazon me se agli ya pichli. faster ya slower: bolne ki speed. higher_pitch ya lower_pitch: awaaz patli ya bhaari. male_voice ya female_voice: ladke ya ladki jaisi awaaz. reset: pehle jaisi.","parameters":{"type":"object","properties":{"style":{"type":"string","enum":["next_voice","previous_voice","faster","slower","higher_pitch","lower_pitch","male_voice","female_voice","reset"]}},"required":["style"]}},
 {"name":"jarvis_mode","description":"Jarvis mode on ya off. On ho to British mard jaisi awaaz aur formal English me jawab.","parameters":{"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"]}},
-{"name":"set_language","description":"Maya kis bhasha me bole ye badlo: hindi (Devanagari me), english ya hinglish.","parameters":{"type":"object","properties":{"language":{"type":"string","enum":["hindi","english","hinglish"]}},"required":["language"]}}
+{"name":"set_language","description":"Maya kis bhasha me bole ye badlo: hindi (Devanagari me), english ya hinglish.","parameters":{"type":"object","properties":{"language":{"type":"string","enum":["hindi","english","hinglish"]}},"required":["language"]}},
+{"name":"morning_brief","description":"Subah ya din ka brief: tarikh, samay, battery, agla alarm aur aaj ke calendar events. User good morning bole ya din ka haal puche to use kar. Result ko 3 se 4 chhote vaakyo me bol."}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -674,6 +675,7 @@ class MainActivity : Activity() {
             "change_voice" -> return changeVoice(a.optString("style", "reset"))
             "jarvis_mode" -> return setJarvis(a.optBoolean("on", true))
             "set_language" -> return setLang(when (a.optString("language")) { "hindi" -> "hi"; "english" -> "en"; else -> "hinglish" })
+            "morning_brief" -> return morningBrief()
         }
         return "Ye kaam Maya ke paas nahi hai: " + name
     }
@@ -923,6 +925,67 @@ class MainActivity : Activity() {
         applyVoice()
         speakReply = true
         return msg + ". Ye meri nayi awaaz hai."
+    }
+
+    private fun morningBrief(): String {
+        val sb = StringBuilder()
+        val fmt = java.text.SimpleDateFormat("EEEE, dd MMMM yyyy, hh:mm a", Locale.getDefault())
+        sb.append("Abhi: ").append(fmt.format(java.util.Date())).append(". ")
+        val bm = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+        val lvl = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        sb.append("Battery: ").append(lvl).append(" percent")
+        if (bm.isCharging) sb.append(" (charge ho rahi hai)")
+        sb.append(". ")
+        val am = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        val nx = am.nextAlarmClock
+        if (nx != null) {
+            val af = java.text.SimpleDateFormat("EEEE hh:mm a", Locale.getDefault())
+            sb.append("Agla alarm: ").append(af.format(java.util.Date(nx.triggerTime))).append(". ")
+        } else {
+            sb.append("Koi alarm set nahi hai. ")
+        }
+        if (checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) {
+            val cal = java.util.Calendar.getInstance()
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+            cal.set(java.util.Calendar.MINUTE, 0)
+            cal.set(java.util.Calendar.SECOND, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            val start = cal.timeInMillis
+            val end = start + 24L * 60L * 60L * 1000L
+            val b = android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon()
+            android.content.ContentUris.appendId(b, start)
+            android.content.ContentUris.appendId(b, end)
+            val c = contentResolver.query(
+                b.build(),
+                arrayOf(
+                    android.provider.CalendarContract.Instances.TITLE,
+                    android.provider.CalendarContract.Instances.BEGIN,
+                    android.provider.CalendarContract.Instances.ALL_DAY
+                ),
+                null, null,
+                android.provider.CalendarContract.Instances.BEGIN + " ASC"
+            )
+            var count = 0
+            val tf = java.text.SimpleDateFormat("hh:mm a", Locale.getDefault())
+            if (c != null) {
+                c.use {
+                    while (it.moveToNext() && count < 5) {
+                        val title = it.getString(0) ?: "event"
+                        val allDay = it.getInt(2) == 1
+                        if (count == 0) sb.append("Aaj ke events: ")
+                        sb.append(title)
+                        if (!allDay) sb.append(" (").append(tf.format(java.util.Date(it.getLong(1)))).append(")")
+                        sb.append("; ")
+                        count++
+                    }
+                }
+            }
+            if (count == 0) sb.append("Aaj calendar me koi event nahi hai.")
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), 12)
+            sb.append("Calendar ki permission nahi mili. Allow karo to agli baar aaj ke events bhi bataungi.")
+        }
+        return sb.toString()
     }
 
     private fun torch(low: String): String {
