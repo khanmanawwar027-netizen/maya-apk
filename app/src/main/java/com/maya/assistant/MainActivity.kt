@@ -412,7 +412,10 @@ class MainActivity : Activity() {
 {"name":"screenshot","description":"Screenshot lo."},
 {"name":"lock_screen","description":"Phone lock karo."},
 {"name":"notifications","description":"Notification panel kholo."},
-{"name":"send_sms","description":"Contact ko SMS seedha bhejo. Sirf tab jab naam aur message dono saaf hon.","parameters":{"type":"object","properties":{"name":{"type":"string"},"message":{"type":"string"}},"required":["name","message"]}}
+{"name":"send_sms","description":"Contact ko SMS seedha bhejo. Sirf tab jab naam aur message dono saaf hon.","parameters":{"type":"object","properties":{"name":{"type":"string"},"message":{"type":"string"}},"required":["name","message"]}},
+{"name":"brightness","description":"Screen brightness badlo. percent 0 se 100 ya direction up ya down (thoda badhao ya ghatao).","parameters":{"type":"object","properties":{"percent":{"type":"integer"},"direction":{"type":"string","enum":["up","down"]}}}},
+{"name":"music","description":"Chal rahe gaane ko control karo: pause, play, next, previous ya stop.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["pause","play","next","previous","stop"]}},"required":["action"]}},
+{"name":"play_song","description":"Gaana seedha chalao (phone ka music app). Na chale to YouTube search khulta hai.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -577,6 +580,64 @@ class MainActivity : Activity() {
                     return n + " ko SMS bhej diya: " + msg
                 } catch (e: Exception) {
                     return "SMS nahi gaya: " + e.message
+                }
+            }
+            "brightness" -> {
+                if (!Settings.System.canWrite(this)) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + packageName)))
+                    } catch (e: Exception) {
+                    }
+                    return "Settings mein Maya ke aage Modify system settings ON karo, phir dobara bolo."
+                }
+                val cur = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+                val dir = a.optString("direction", "")
+                var target = if (a.has("percent")) a.optInt("percent") * 255 / 100 else cur
+                if (dir == "up") target = cur + 51
+                if (dir == "down") target = cur - 51
+                target = target.coerceIn(5, 255)
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, target)
+                return "Brightness " + (target * 100 / 255) + " percent kar di."
+            }
+            "music" -> {
+                val act = a.optString("action", "pause")
+                val code = when (act) {
+                    "pause" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+                    "play" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                    "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+                    "previous" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    "stop" -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
+                    else -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                }
+                val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+                am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+                return when (act) {
+                    "pause" -> "Gaana pause kar diya."
+                    "play" -> "Gaana chala diya."
+                    "next" -> "Agla gaana laga diya."
+                    "previous" -> "Pichla gaana laga diya."
+                    else -> "Music band kar diya."
+                }
+            }
+            "play_song" -> {
+                val q = a.optString("query")
+                val i = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                i.putExtra(android.app.SearchManager.QUERY, q)
+                i.putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                try {
+                    startActivity(i)
+                    return q + " chalane ki koshish kar rahi hoon."
+                } catch (e: Exception) {
+                    val y = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q)))
+                    y.setPackage("com.google.android.youtube")
+                    try {
+                        startActivity(y)
+                        return "Music app nahi mila, YouTube par " + q + " search kar diya."
+                    } catch (e2: Exception) {
+                        return "Gaana nahi chal paaya: " + e2.message
+                    }
                 }
             }
         }
