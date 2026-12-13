@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -28,6 +29,7 @@ class ListenService : Service() {
     private var rec: SpeechRecognizer? = null
     private val h = Handler(Looper.getMainLooper())
     private var armed = false
+    private var cpuLock: PowerManager.WakeLock? = null
     private val wake = listOf("maya", "maia", "maiya", "mayaa", "mya", "maaya", "माया")
     private val again = Runnable { startListening() }
 
@@ -57,6 +59,12 @@ class ListenService : Service() {
             startForeground(1, n)
         }
         running = true
+        val pm0 = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (cpuLock == null) {
+            cpuLock = pm0.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "maya:listen")
+            cpuLock?.setReferenceCounted(false)
+        }
+        cpuLock?.acquire(12 * 60 * 60 * 1000L)
         restart(500)
         return START_STICKY
     }
@@ -64,6 +72,7 @@ class ListenService : Service() {
     override fun onDestroy() {
         running = false
         h.removeCallbacksAndMessages(null)
+        if (cpuLock?.isHeld == true) cpuLock?.release()
         rec?.destroy()
         rec = null
         super.onDestroy()
@@ -152,6 +161,12 @@ class ListenService : Service() {
     }
 
     private fun fire(cmd: String) {
+        try {
+            val pm1 = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val sw = pm1.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "maya:screen")
+            sw.acquire(10000L)
+        } catch (e: Exception) {
+        }
         val i = Intent(this, MainActivity::class.java)
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         i.putExtra("cmd", cmd)

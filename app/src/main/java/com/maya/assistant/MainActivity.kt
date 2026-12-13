@@ -362,6 +362,26 @@ class MainActivity : Activity() {
 
     private fun runCmd(c: String) {
         speakReply = true
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        if (km.isKeyguardLocked) {
+            later(700) {
+                reply("Phone lock hai, unlock karo.")
+                km.requestDismissKeyguard(this, object : android.app.KeyguardManager.KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() {
+                        process(c)
+                    }
+
+                    override fun onDismissCancelled() {
+                        reply("Unlock nahi hua, command ruk gaya.")
+                    }
+
+                    override fun onDismissError() {
+                        reply("Unlock nahi ho paaya.")
+                    }
+                })
+            }
+            return
+        }
         process(c)
     }
 
@@ -383,6 +403,13 @@ class MainActivity : Activity() {
             requestPermissions(need.toTypedArray(), 9)
             say("Maya: Mic aur notification ki permission Allow karo, phir button dobara dabao.")
             return
+        }
+        val pmx = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        if (!pmx.isIgnoringBatteryOptimizations(packageName)) {
+            try {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + packageName)))
+            } catch (e: Exception) {
+            }
         }
         startForegroundService(Intent(this, ListenService::class.java))
         b.text = "Hey Maya: ON (band karne ko dabao)"
