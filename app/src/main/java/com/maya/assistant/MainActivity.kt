@@ -406,12 +406,13 @@ class MainActivity : Activity() {
 {"name":"search_youtube","description":"YouTube par gaana ya video search karke kholo.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}},
 {"name":"volume","description":"Volume badhao, kam karo ya mute.","parameters":{"type":"object","properties":{"direction":{"type":"string","enum":["up","down","mute"]},"steps":{"type":"integer"}},"required":["direction"]}},
 {"name":"battery","description":"Battery kitni hai aur charge ho rahi hai ya nahi."},
-{"name":"sms_draft","description":"Contact ke liye SMS likh do. Bheja nahi jata, user khud Send dabata hai.","parameters":{"type":"object","properties":{"name":{"type":"string"},"message":{"type":"string"}},"required":["name","message"]}},
+{"name":"sms_draft","description":"Sirf tab use kar jab user kahe ki SMS likh do ya khud bhejunga. Bheja nahi jata, user khud Send dabata hai.","parameters":{"type":"object","properties":{"name":{"type":"string"},"message":{"type":"string"}},"required":["name","message"]}},
 {"name":"navigate","description":"Kisi jagah ka rasta Google Maps me kholo.","parameters":{"type":"object","properties":{"place":{"type":"string"}},"required":["place"]}},
 {"name":"web_search","description":"Google par kuch search karo.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}},
 {"name":"screenshot","description":"Screenshot lo."},
 {"name":"lock_screen","description":"Phone lock karo."},
-{"name":"notifications","description":"Notification panel kholo."}
+{"name":"notifications","description":"Notification panel kholo."},
+{"name":"send_sms","description":"Contact ko SMS seedha bhejo. Sirf tab jab naam aur message dono saaf hon.","parameters":{"type":"object","properties":{"name":{"type":"string"},"message":{"type":"string"}},"required":["name","message"]}}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -553,6 +554,31 @@ class MainActivity : Activity() {
                 later(700) { s.globalAct(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) }
                 return "Notification panel khol diya."
             }
+            "send_sms" -> {
+                val n = a.optString("name")
+                val msg = a.optString("message", "")
+                if (msg.isBlank()) return "Message khaali hai, kya likhun?"
+                val need = ArrayList<String>()
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                    need.add(Manifest.permission.READ_CONTACTS)
+                }
+                if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+                    need.add(Manifest.permission.SEND_SMS)
+                }
+                if (need.isNotEmpty()) {
+                    requestPermissions(need.toTypedArray(), 11)
+                    return "Contacts aur SMS ki permission Allow karo, phir dobara bolo."
+                }
+                val num = contactNumber(n.lowercase()) ?: return "Is naam ka contact nahi mila: " + n
+                try {
+                    val sm = if (Build.VERSION.SDK_INT >= 31) getSystemService(android.telephony.SmsManager::class.java) else android.telephony.SmsManager.getDefault()
+                    val parts = sm.divideMessage(msg)
+                    sm.sendMultipartTextMessage(num, null, parts, null, null)
+                    return n + " ko SMS bhej diya: " + msg
+                } catch (e: Exception) {
+                    return "SMS nahi gaya: " + e.message
+                }
+            }
         }
         return "Ye kaam Maya ke paas nahi hai: " + name
     }
@@ -595,6 +621,7 @@ class MainActivity : Activity() {
                 "Phone ka kaam ho to tool use kar, phir ek line me bata ki kya hua. Tool ka result jo bataye wahi bol. " +
                 "Message bhejne ko kahe to whatsapp_message use kar, wo sirf likhta hai. send_whatsapp tabhi jab user bhejne ko bole. " +
                 "Agar koi kaam kisi tool se nahi ho sakta to saaf bol ki ye abhi nahi ho sakta. Kabhi mat bol ki kaam ho gaya jab tak tool ne na kiya ho. " +
+                "SMS bhejne ko kahe to send_sms use kar, par sirf tab jab naam aur message dono saaf hon, warna pehle user se pooch le. sms_draft sirf tab jab user kahe ki likh do ya khud bhejunga. " +
                 "Abhi ka samay: " + now + "."
             for (step in 0 until 6) {
                 val body = JSONObject()
