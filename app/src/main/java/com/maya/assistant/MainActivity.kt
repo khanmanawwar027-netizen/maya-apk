@@ -169,18 +169,21 @@ class MainActivity : Activity() {
         val k = key.text.toString().trim()
         getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putString("key", k).apply()
         say("Tum: " + t)
-        val r = quick(t)
-        if (r != null) {
-            reply(r)
-            return
-        }
         if (k.isEmpty()) {
-            reply("Pehle upar API key daalo.")
+            val r0 = quick(t)
+            reply(r0 ?: "Pehle upar API key daalo.")
             return
         }
         thread {
-            val a = ask(t, k)
-            runOnUiThread { reply(a) }
+            val a = agent(t, k)
+            runOnUiThread {
+                if (a.startsWith("ERR::")) {
+                    val r1 = quick(t)
+                    reply(r1 ?: "Gemini se jawab nahi mila: " + a.removePrefix("ERR::").trim())
+                } else {
+                    reply(a)
+                }
+            }
         }
     }
 
@@ -384,6 +387,184 @@ class MainActivity : Activity() {
         startForegroundService(Intent(this, ListenService::class.java))
         b.text = "Hey Maya: ON (band karne ko dabao)"
         say("Maya: Ab 'maya youtube kholo' bolke command do.")
+    }
+
+    private val toolsJson = """[{"functionDeclarations":[
+{"name":"open_app","description":"Phone me koi bhi app kholo. App ka naam waisa do jaisa user bole.","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}},
+{"name":"open_reels","description":"Instagram Reels ya YouTube Shorts kholo. auto_scroll_seconds 0 se bada ho to har itne second me apne aap agla reel aata hai.","parameters":{"type":"object","properties":{"app":{"type":"string","enum":["instagram","youtube"]},"auto_scroll_seconds":{"type":"integer"}},"required":["app"]}},
+{"name":"scroll","description":"Reel ya feed me ek step aage ya peeche.","parameters":{"type":"object","properties":{"direction":{"type":"string","enum":["next","previous"]}},"required":["direction"]}},
+{"name":"stop_auto_scroll","description":"Chal raha auto scroll band karo."},
+{"name":"call_contact","description":"Phone ke contacts me jo naam hai usko call lagao.","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}},
+{"name":"whatsapp_message","description":"Contact ki WhatsApp chat kholo aur message likh do. Message bheja nahi jata. Message khaali ho to sirf chat khulti hai.","parameters":{"type":"object","properties":{"name":{"type":"string"},"message":{"type":"string"}},"required":["name"]}},
+{"name":"send_whatsapp","description":"WhatsApp chat me likha hua message bhejo. Sirf tab use kar jab user saaf bhejne ko bole."},
+{"name":"set_alarm","description":"Alarm lagao. hour 0 se 23 ke beech, minute 0 se 59.","parameters":{"type":"object","properties":{"hour":{"type":"integer"},"minute":{"type":"integer"}},"required":["hour","minute"]}},
+{"name":"set_timer","description":"Countdown timer lagao, seconds me.","parameters":{"type":"object","properties":{"seconds":{"type":"integer"}},"required":["seconds"]}},
+{"name":"torch","description":"Torch on ya off.","parameters":{"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"]}},
+{"name":"go_home","description":"Home screen par jao."},
+{"name":"go_back","description":"Back dabao."},
+{"name":"recent_apps","description":"Recent apps kholo."},
+{"name":"search_youtube","description":"YouTube par gaana ya video search karke kholo.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}
+]}]"""
+
+    private fun openAnyApp(name: String): String {
+        val q = name.lowercase().trim()
+        val mainI = Intent(Intent.ACTION_MAIN)
+        mainI.addCategory(Intent.CATEGORY_LAUNCHER)
+        val list = packageManager.queryIntentActivities(mainI, 0)
+        for (ri in list) {
+            val label = ri.loadLabel(packageManager).toString()
+            val l = label.lowercase()
+            if (q.isNotEmpty() && (l.contains(q) || q.contains(l))) {
+                val i = packageManager.getLaunchIntentForPackage(ri.activityInfo.packageName)
+                if (i == null) continue
+                startActivity(i)
+                return label + " khol diya."
+            }
+        }
+        return name + " naam ka app nahi mila."
+    }
+
+    private fun execTool(name: String, a: JSONObject): String {
+        when (name) {
+            "open_app" -> {
+                val n = a.optString("name")
+                return openApp("kholo " + n.lowercase()) ?: openAnyApp(n)
+            }
+            "open_reels" -> {
+                val app = a.optString("app", "instagram")
+                val sec = a.optInt("auto_scroll_seconds", 0)
+                val extra = if (sec > 0) " auto scroll " + sec + " second" else ""
+                return control("reels kholo " + app + extra) ?: "Reels nahi khule."
+            }
+            "scroll" -> {
+                val prev = a.optString("direction") == "previous"
+                return control(if (prev) "pichla reel" else "agla reel") ?: "Scroll nahi hua."
+            }
+            "stop_auto_scroll" -> return control("auto scroll band karo") ?: "Ho gaya."
+            "call_contact" -> return call("call " + a.optString("name").lowercase())
+            "whatsapp_message" -> {
+                val n = a.optString("name")
+                val msg = a.optString("message", "")
+                val t = if (msg.isBlank()) n + " ko whatsapp kholo" else n + " ko whatsapp karo ki " + msg
+                return whatsapp(t, t.lowercase()) ?: "WhatsApp ka command nahi chala."
+            }
+            "send_whatsapp" -> return whatsapp("send karo", "send karo") ?: "Send nahi hua."
+            "set_alarm" -> {
+                val h = a.optInt("hour", 0)
+                val mi = a.optInt("minute", 0)
+                return alarm("alarm " + h + ":" + String.format("%02d", mi))
+            }
+            "set_timer" -> return timer(a.optInt("seconds", 60).toString() + " second timer")
+            "torch" -> return torch(if (a.optBoolean("on", true)) "torch on" else "torch off")
+            "go_home" -> return control("home jao") ?: "Ho gaya."
+            "go_back" -> return control("back jao") ?: "Ho gaya."
+            "recent_apps" -> return control("recent apps") ?: "Ho gaya."
+            "search_youtube" -> {
+                val q = a.optString("query")
+                val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q)))
+                i.setPackage("com.google.android.youtube")
+                try {
+                    startActivity(i)
+                    return "YouTube par " + q + " search kar diya."
+                } catch (e: Exception) {
+                    return "YouTube nahi khul paaya: " + e.message
+                }
+            }
+        }
+        return "Ye kaam Maya ke paas nahi hai: " + name
+    }
+
+    private fun runTool(name: String, a: JSONObject): String {
+        var res = "ok"
+        val latch = java.util.concurrent.CountDownLatch(1)
+        runOnUiThread {
+            try {
+                res = execTool(name, a)
+            } catch (e: Exception) {
+                res = "error: " + e.message
+            }
+            latch.countDown()
+        }
+        latch.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        return res
+    }
+
+    private fun trimHistory() {
+        while (history.length() > 30) history.remove(0)
+        while (history.length() > 0) {
+            val f = history.getJSONObject(0)
+            val p = f.optJSONArray("parts")
+            val ok = f.optString("role") == "user" && p != null && p.length() > 0 && p.getJSONObject(0).has("text")
+            if (ok) break
+            history.remove(0)
+        }
+    }
+
+    private fun agent(text: String, key: String): String {
+        trimHistory()
+        val n0 = history.length()
+        history.put(JSONObject().put("role", "user")
+            .put("parts", JSONArray().put(JSONObject().put("text", text))))
+        try {
+            val now = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(java.util.Date())
+            val sys = "Tu Maya hai, Jarvis jaisa phone assistant. User Hinglish ya Hindi me baat karta hai, kabhi galat spelling ya adhoora vaakya bhi hota hai, to uska matlab samajh. " +
+                "Jawab chhote, saaf aur Hinglish me de, markdown ya emoji mat use kar kyunki jawab bola jayega. " +
+                "Phone ka kaam ho to tool use kar, phir ek line me bata ki kya hua. Tool ka result jo bataye wahi bol. " +
+                "Message bhejne ko kahe to whatsapp_message use kar, wo sirf likhta hai. send_whatsapp tabhi jab user bhejne ko bole. " +
+                "Agar koi kaam kisi tool se nahi ho sakta to saaf bol ki ye abhi nahi ho sakta. Kabhi mat bol ki kaam ho gaya jab tak tool ne na kiya ho. " +
+                "Abhi ka samay: " + now + "."
+            for (step in 0 until 6) {
+                val body = JSONObject()
+                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+                    .put("contents", history)
+                    .put("tools", JSONArray(toolsJson))
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent")
+                val c = url.openConnection() as HttpURLConnection
+                c.requestMethod = "POST"
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("x-goog-api-key", key)
+                c.connectTimeout = 20000
+                c.readTimeout = 60000
+                c.doOutput = true
+                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                val code = c.responseCode
+                val stream = if (code in 200..299) c.inputStream else c.errorStream
+                val txt = stream.bufferedReader().use { it.readText() }
+                if (code !in 200..299) {
+                    while (history.length() > n0) history.remove(history.length() - 1)
+                    return "ERR::" + code + " " + txt.take(150)
+                }
+                val content = JSONObject(txt).getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
+                history.put(content)
+                val parts = content.optJSONArray("parts")
+                val calls = ArrayList<JSONObject>()
+                val sb = StringBuilder()
+                if (parts != null) {
+                    for (i in 0 until parts.length()) {
+                        val p = parts.getJSONObject(i)
+                        if (p.has("functionCall")) calls.add(p.getJSONObject("functionCall"))
+                        else if (!p.optBoolean("thought", false)) sb.append(p.optString("text", ""))
+                    }
+                }
+                if (calls.isEmpty()) {
+                    val r = sb.toString().trim()
+                    return if (r.isEmpty()) "Ho gaya." else r
+                }
+                val resp = JSONArray()
+                for (fc in calls) {
+                    val nm = fc.getString("name")
+                    val args = fc.optJSONObject("args") ?: JSONObject()
+                    val r = runTool(nm, args)
+                    resp.put(JSONObject().put("functionResponse",
+                        JSONObject().put("name", nm).put("response", JSONObject().put("result", r))))
+                }
+                history.put(JSONObject().put("role", "user").put("parts", resp))
+            }
+            return "Kaam lamba ho gaya, dobara bolo."
+        } catch (e: Exception) {
+            while (history.length() > n0) history.remove(history.length() - 1)
+            return "ERR::" + e.message
+        }
     }
 
     private fun torch(low: String): String {
