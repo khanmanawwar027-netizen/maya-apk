@@ -133,7 +133,11 @@ class ListenService : Service() {
 
     private fun handle(raw: String) {
         val words = raw.trim().split(" ").filter { it.isNotBlank() }
-        val idx = words.indexOfFirst { w -> wake.contains(w.lowercase().trim('.', ',', '!', '?')) }
+        val extra = getSharedPreferences("maya", Context.MODE_PRIVATE).getString("wake_name", "") ?: ""
+        val idx = words.indexOfFirst { w ->
+            val x = w.lowercase().trim('.', ',', '!', '?')
+            wake.contains(x) || (extra.isNotEmpty() && x == extra)
+        }
         if (idx < 0) {
             if (armed) {
                 armed = false

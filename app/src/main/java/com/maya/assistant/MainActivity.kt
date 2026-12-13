@@ -66,7 +66,7 @@ class MainActivity : Activity() {
         root.orientation = LinearLayout.VERTICAL
         root.setPadding(32, 96, 32, 32)
         val title = TextView(this)
-        title.text = "Maya"
+        title.text = prefs.getString("name", "Maya")
         title.textSize = 28f
         key = EditText(this)
         key.hint = "Gemini API key"
@@ -468,7 +468,13 @@ class MainActivity : Activity() {
 {"name":"remember","description":"User ke baare me ek chhota kaam ka fact yaad rakho (pasand, aadat, naam, rishte). Password, OTP, card ya bank ki cheez kabhi nahi.","parameters":{"type":"object","properties":{"fact":{"type":"string"}},"required":["fact"]}},
 {"name":"recall","description":"Maya ne user ke baare me jo yaad rakha hai wo batao."},
 {"name":"forget","description":"Yaad rakhi hui baat bhulao. fact me us baat ka kuch hissa do, ya all true se sab bhula do.","parameters":{"type":"object","properties":{"fact":{"type":"string"},"all":{"type":"boolean"}}}},
-{"name":"set_style","description":"Maya ke baat karne ka andaaz badlo: dost, formal ya mazaakiya.","parameters":{"type":"object","properties":{"style":{"type":"string","enum":["dost","formal","mazaakiya"]}},"required":["style"]}}
+{"name":"set_style","description":"Maya ke baat karne ka andaaz badlo: dost, formal ya mazaakiya.","parameters":{"type":"object","properties":{"style":{"type":"string","enum":["dost","formal","mazaakiya"]}},"required":["style"]}},
+{"name":"change_name","description":"Assistant ka naam badlo. User jo naam rakhe wo do (ek chhota shabd behtar). Wapas Maya karna ho to Maya do.","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}},
+{"name":"weather","description":"Kisi shehar ka abhi ka mausam aur aaj ka forecast batao. Shehar ka naam zaroori hai, na ho to user se pooch lo.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}},
+{"name":"settings_panel","description":"Phone ki settings ka page kholo (chalu ya band user khud karega).","parameters":{"type":"object","properties":{"page":{"type":"string","enum":["wifi","bluetooth","mobile_data","airplane","hotspot","display","sound","battery","location","apps","accessibility","main"]}},"required":["page"]}},
+{"name":"copy_text","description":"Diya hua text clipboard me copy karo.","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
+{"name":"open_website","description":"Koi website ya link kholo.","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}},
+{"name":"coin_dice","description":"Sikka uchhalo, pasa phenko ya random number chuno.","parameters":{"type":"object","properties":{"kind":{"type":"string","enum":["coin","dice","number"]},"max":{"type":"integer"}},"required":["kind"]}}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -866,11 +872,70 @@ class MainActivity : Activity() {
                     else -> "Theek hai, ab dost jaisi baat karungi."
                 }
             }
+            "change_name" -> {
+                val nm = a.optString("name").trim()
+                if (nm.isEmpty() || nm.length > 20) return "Naam chhota aur saaf batao."
+                val first = nm.split(" ")[0].lowercase()
+                getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putString("name", nm).putString("wake_name", first).apply()
+                return "Theek hai, ab mera naam " + nm + " hai. Mujhe " + nm + " bolke bulao. Maya bolna bhi chalega."
+            }
+            "settings_panel" -> {
+                val w = a.optString("page", "main")
+                val act = when (w) {
+                    "wifi" -> Settings.ACTION_WIFI_SETTINGS
+                    "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+                    "mobile_data" -> Settings.ACTION_WIRELESS_SETTINGS
+                    "airplane" -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+                    "hotspot" -> "android.settings.TETHER_SETTINGS"
+                    "display" -> Settings.ACTION_DISPLAY_SETTINGS
+                    "sound" -> Settings.ACTION_SOUND_SETTINGS
+                    "battery" -> Settings.ACTION_BATTERY_SAVER_SETTINGS
+                    "location" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+                    "apps" -> Settings.ACTION_APPLICATION_SETTINGS
+                    "accessibility" -> Settings.ACTION_ACCESSIBILITY_SETTINGS
+                    else -> Settings.ACTION_SETTINGS
+                }
+                try {
+                    startActivity(Intent(act))
+                    return w + " settings khol di. Chalu ya band aap khud kar lo."
+                } catch (e: Exception) {
+                    return "Settings nahi khul paayi: " + e.message
+                }
+            }
+            "copy_text" -> {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("maya", a.optString("text")))
+                return "Copy kar diya."
+            }
+            "open_website" -> {
+                var u = a.optString("url").trim()
+                if (u.isEmpty()) return "Kaunsi website kholni hai?"
+                if (!u.startsWith("http")) u = "https://" + u
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+                    return u + " khol diya."
+                } catch (e: Exception) {
+                    return "Website nahi khul paayi: " + e.message
+                }
+            }
+            "coin_dice" -> {
+                val kind = a.optString("kind", "coin")
+                val r = java.util.Random()
+                return when (kind) {
+                    "dice" -> "Pasa: " + (r.nextInt(6) + 1)
+                    "number" -> {
+                        val mx = a.optInt("max", 100).coerceAtLeast(1)
+                        "Number: " + (r.nextInt(mx) + 1)
+                    }
+                    else -> if (r.nextBoolean()) "Sikka: chhaap (heads)" else "Sikka: patt (tails)"
+                }
+            }
         }
         return "Ye kaam Maya ke paas nahi hai: " + name
     }
 
     private fun runTool(name: String, a: JSONObject): String {
+        if (name == "weather") return weatherFor(a.optString("city", ""))
         if (name == "read_screen") {
             val sv = svc() ?: return "Accessibility ON karo, tabhi screen padh paungi."
             runOnUiThread { moveTaskToBack(true) }
@@ -916,7 +981,7 @@ class MainActivity : Activity() {
                 "Agar koi kaam kisi tool se nahi ho sakta to saaf bol ki ye abhi nahi ho sakta. Kabhi mat bol ki kaam ho gaya jab tak tool ne na kiya ho. " +
                 "SMS bhejne ko kahe to send_sms use kar, par sirf tab jab naam aur message dono saaf hon, warna pehle user se pooch le. sms_draft sirf tab jab user kahe ki likh do ya khud bhejunga. " +
                 "Agar user ka message [seedha] se shuru ho, to wo hamesha chalne wale mic se aaya hai: sirf tab kaam kar ya jawab de jab wo saaf Maya ke liye command ya sawal ho. Aas-paas ki baat, TV ya adhoori baat ho to sirf IGNORE likh aur kuch mat kar. " +
-                "Abhi ka samay: " + now + "." + jarvisNote() + personalityNote()
+                "Abhi ka samay: " + now + nameNote() + "." + jarvisNote() + personalityNote()
             for (step in 0 until 6) {
                 val body = JSONObject()
                     .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
@@ -1223,6 +1288,57 @@ class MainActivity : Activity() {
             sb.append("Inhe suggestion dete waqt kaam me le, par baar baar dohra mat.")
         }
         return sb.toString()
+    }
+
+    private fun nameNote(): String {
+        val n = getSharedPreferences("maya", Context.MODE_PRIVATE).getString("name", "Maya") ?: "Maya"
+        return if (n == "Maya") "" else " Dhyan de: user ne tera naam badal kar " + n + " rakha hai. Khud ko hamesha " + n + " bol, Maya nahi."
+    }
+
+    private fun httpGet(u: String): String {
+        val c = URL(u).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = 15000
+        return c.inputStream.bufferedReader().use { it.readText() }
+    }
+
+    private fun wmo(c: Int): String {
+        return when (c) {
+            0 -> "aasman saaf"
+            1, 2, 3 -> "halke ya kuch badal"
+            45, 48 -> "kohra"
+            in 51..57 -> "halki phuhaar"
+            in 61..67 -> "baarish"
+            in 71..77 -> "barfbaari"
+            in 80..82 -> "baarish ki bauchhar"
+            in 95..99 -> "aandhi aur bijli ke saath baarish"
+            else -> "mausam mila-jula"
+        }
+    }
+
+    private fun weatherFor(city: String): String {
+        if (city.isBlank()) return "Kis shehar ka mausam batana hai?"
+        try {
+            val g = JSONObject(httpGet("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + Uri.encode(city)))
+            val res = g.optJSONArray("results") ?: return city + " naam ka shehar nahi mila."
+            val r0 = res.getJSONObject(0)
+            val lat = r0.getDouble("latitude")
+            val lon = r0.getDouble("longitude")
+            val label = r0.optString("name", city)
+            val url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
+                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m" +
+                "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1"
+            val w = JSONObject(httpGet(url))
+            val cur = w.getJSONObject("current")
+            val daily = w.getJSONObject("daily")
+            return label + ": abhi " + cur.optDouble("temperature_2m") + " degree (mehsoos " + cur.optDouble("apparent_temperature") +
+                "), " + wmo(cur.optInt("weather_code", -1)) + ", nami " + cur.optInt("relative_humidity_2m") +
+                " percent, hawa " + cur.optDouble("wind_speed_10m") + " km/h. Aaj max " + daily.getJSONArray("temperature_2m_max").optDouble(0) +
+                ", min " + daily.getJSONArray("temperature_2m_min").optDouble(0) +
+                ", baarish ki sambhavna " + daily.getJSONArray("precipitation_probability_max").optInt(0) + " percent."
+        } catch (e: Exception) {
+            return "Mausam nahi mil paaya: " + e.message
+        }
     }
 
     private fun torch(low: String): String {
