@@ -114,6 +114,28 @@ class MayaService : AccessibilityService() {
         performGlobalAction(code)
     }
 
+    fun screenText(): String {
+        val root = rootInActiveWindow ?: return "Screen padh nahi paayi."
+        val sb = StringBuilder()
+        collectText(root, sb, 0)
+        val t = sb.toString().trim()
+        return if (t.isEmpty()) "Screen par padhne layak text nahi mila." else t.take(1800)
+    }
+
+    private fun collectText(n: AccessibilityNodeInfo?, sb: StringBuilder, depth: Int) {
+        if (n == null || depth > 25 || sb.length > 1800) return
+        if (n.isVisibleToUser && !n.isPassword) {
+            val t = n.text?.toString()
+            val d = n.contentDescription?.toString()
+            if (!t.isNullOrBlank()) {
+                sb.append(t).append("\n")
+            } else if (!d.isNullOrBlank()) {
+                sb.append(d).append("\n")
+            }
+        }
+        for (i in 0 until n.childCount) collectText(n.getChild(i), sb, depth + 1)
+    }
+
     fun goBack() {
         performGlobalAction(GLOBAL_ACTION_BACK)
     }

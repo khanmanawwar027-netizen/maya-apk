@@ -447,7 +447,15 @@ class MainActivity : Activity() {
 {"name":"change_voice","description":"Maya ki bolne ki awaaz badlo. next_voice ya previous_voice: phone ki awaazon me se agli ya pichli. faster ya slower: bolne ki speed. higher_pitch ya lower_pitch: awaaz patli ya bhaari. male_voice ya female_voice: ladke ya ladki jaisi awaaz. reset: pehle jaisi.","parameters":{"type":"object","properties":{"style":{"type":"string","enum":["next_voice","previous_voice","faster","slower","higher_pitch","lower_pitch","male_voice","female_voice","reset"]}},"required":["style"]}},
 {"name":"jarvis_mode","description":"Jarvis mode on ya off. On ho to British mard jaisi awaaz aur formal English me jawab.","parameters":{"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"]}},
 {"name":"set_language","description":"Maya kis bhasha me bole ye badlo: hindi (Devanagari me), english ya hinglish.","parameters":{"type":"object","properties":{"language":{"type":"string","enum":["hindi","english","hinglish"]}},"required":["language"]}},
-{"name":"morning_brief","description":"Subah ya din ka brief: tarikh, samay, battery, agla alarm aur aaj ke calendar events. User good morning bole ya din ka haal puche to use kar. Result ko 3 se 4 chhote vaakyo me bol."}
+{"name":"morning_brief","description":"Subah ya din ka brief: tarikh, samay, battery, agla alarm aur aaj ke calendar events. User good morning bole ya din ka haal puche to use kar. Result ko 3 se 4 chhote vaakyo me bol."},
+{"name":"set_reminder","description":"Yaad dilane ka reminder lagao. Ya to in_minutes (abhi se itne minute baad) do, ya hour (0 se 23) aur minute ke saath day_offset (0 aaj, 1 kal, 2 parso). text me kya yaad dilana hai.","parameters":{"type":"object","properties":{"text":{"type":"string"},"in_minutes":{"type":"integer"},"hour":{"type":"integer"},"minute":{"type":"integer"},"day_offset":{"type":"integer"}},"required":["text"]}},
+{"name":"save_note","description":"Ek note save karo.","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
+{"name":"read_notes","description":"Saved notes sunao."},
+{"name":"clear_notes","description":"Saare notes mita do. Sirf tab jab user saaf kahe."},
+{"name":"message_alerts","description":"WhatsApp, SMS aur Telegram ke naye message bolkar batana. action on ya off karne ke liye, ya recent se pichle aaye messages batane ke liye.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["on","off","recent"]}},"required":["action"]}},
+{"name":"read_screen","description":"Abhi screen par jo likha hai wo padho. Phir uska chhota saar user ko batao."},
+{"name":"daily_brief","description":"Roz tay waqt par apne aap subah ka brief bolna on ya off karo.","parameters":{"type":"object","properties":{"on":{"type":"boolean"},"hour":{"type":"integer"},"minute":{"type":"integer"}},"required":["on"]}},
+{"name":"open_camera","description":"Camera kholo. mode: photo (peeche ka camera), selfie (aage ka camera) ya video.","parameters":{"type":"object","properties":{"mode":{"type":"string","enum":["photo","selfie","video"]}},"required":["mode"]}}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -676,11 +684,126 @@ class MainActivity : Activity() {
             "jarvis_mode" -> return setJarvis(a.optBoolean("on", true))
             "set_language" -> return setLang(when (a.optString("language")) { "hindi" -> "hi"; "english" -> "en"; else -> "hinglish" })
             "morning_brief" -> return morningBrief()
+            "set_reminder" -> {
+                val text = a.optString("text", "reminder")
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 13)
+                    return "Notification ki permission Allow karo, phir dobara bolo."
+                }
+                val whenMs: Long
+                val label: String
+                if (a.optInt("in_minutes", 0) > 0) {
+                    val mins = a.optInt("in_minutes", 1)
+                    whenMs = System.currentTimeMillis() + mins * 60000L
+                    label = "" + mins + " minute baad"
+                } else {
+                    val cal = java.util.Calendar.getInstance()
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, a.optInt("hour", 9).coerceIn(0, 23))
+                    cal.set(java.util.Calendar.MINUTE, a.optInt("minute", 0).coerceIn(0, 59))
+                    cal.set(java.util.Calendar.SECOND, 0)
+                    cal.set(java.util.Calendar.MILLISECOND, 0)
+                    cal.add(java.util.Calendar.DAY_OF_YEAR, a.optInt("day_offset", 0).coerceIn(0, 30))
+                    if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                    whenMs = cal.timeInMillis
+                    label = java.text.SimpleDateFormat("EEE hh:mm a", Locale.getDefault()).format(java.util.Date(whenMs))
+                }
+                val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+                val cnt = prefs.getInt("rem_n", 0) + 1
+                prefs.edit().putInt("rem_n", cnt).apply()
+                ReminderReceiver.schedule(this, 1000 + (cnt % 5000), whenMs, "reminder", text)
+                return label + " yaad dilaungi: " + text
+            }
+            "save_note" -> {
+                val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+                val arr = try { JSONArray(prefs.getString("notes", "[]")) } catch (e: Exception) { JSONArray() }
+                arr.put(a.optString("text"))
+                prefs.edit().putString("notes", arr.toString()).apply()
+                return "Note save kar liya. Ab " + arr.length() + " notes hain."
+            }
+            "read_notes" -> {
+                val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+                val arr = try { JSONArray(prefs.getString("notes", "[]")) } catch (e: Exception) { JSONArray() }
+                if (arr.length() == 0) return "Abhi koi note nahi hai."
+                val sb = StringBuilder()
+                val from = if (arr.length() > 10) arr.length() - 10 else 0
+                for (i in from until arr.length()) {
+                    sb.append(i + 1).append(". ").append(arr.getString(i)).append("  ")
+                }
+                return sb.toString()
+            }
+            "clear_notes" -> {
+                getSharedPreferences("maya", Context.MODE_PRIVATE).edit().remove("notes").apply()
+                return "Saare notes mita diye."
+            }
+            "message_alerts" -> {
+                val act = a.optString("action", "recent")
+                val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+                val enabled = (Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: "").contains(packageName)
+                if (act == "recent") {
+                    if (!enabled) {
+                        try {
+                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        } catch (e: Exception) {
+                        }
+                        return "Settings me Maya ke aage Notification access ON karo, phir dobara bolo."
+                    }
+                    val list = synchronized(MayaNotifService.recent) { ArrayList(MayaNotifService.recent) }
+                    if (list.isEmpty()) return "Abhi koi naya message nahi mila."
+                    return list.take(5).joinToString("; ")
+                }
+                prefs.edit().putBoolean("msg_alerts", act == "on").apply()
+                if (act == "on" && !enabled) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    } catch (e: Exception) {
+                    }
+                    return "Settings me Maya ke aage Notification access ON karo. Uske baad naye message bolkar bataungi."
+                }
+                return if (act == "on") "Ab naye message bolkar bataungi." else "Message bolna band kar diya."
+            }
+            "daily_brief" -> {
+                val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+                if (!a.optBoolean("on", true)) {
+                    ReminderReceiver.cancel(this, 7)
+                    prefs.edit().putBoolean("brief_on", false).apply()
+                    return "Roz ka brief band kar diya."
+                }
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 14)
+                    return "Notification ki permission Allow karo, phir dobara bolo."
+                }
+                val h = a.optInt("hour", 7).coerceIn(0, 23)
+                val mi = a.optInt("minute", 0).coerceIn(0, 59)
+                prefs.edit().putBoolean("brief_on", true).putInt("brief_h", h).putInt("brief_m", mi).apply()
+                ReminderReceiver.schedule(this, 7, ReminderReceiver.nextBriefTime(h, mi), "brief", "")
+                return "Roz " + String.format("%02d:%02d", h, mi) + " baje brief bataungi."
+            }
+            "open_camera" -> {
+                val mode = a.optString("mode", "photo")
+                val act = if (mode == "video") android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA else android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
+                val i = Intent(act)
+                if (mode == "selfie") {
+                    i.putExtra("android.intent.extras.CAMERA_FACING", 1)
+                    i.putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
+                }
+                try {
+                    startActivity(i)
+                    return if (mode == "selfie") "Selfie camera khol diya." else "Camera khol diya."
+                } catch (e: Exception) {
+                    return "Camera nahi khul paaya: " + e.message
+                }
+            }
         }
         return "Ye kaam Maya ke paas nahi hai: " + name
     }
 
     private fun runTool(name: String, a: JSONObject): String {
+        if (name == "read_screen") {
+            val sv = svc() ?: return "Accessibility ON karo, tabhi screen padh paungi."
+            runOnUiThread { moveTaskToBack(true) }
+            Thread.sleep(1300)
+            return "Screen ka text: " + sv.screenText()
+        }
         var res = "ok"
         val latch = java.util.concurrent.CountDownLatch(1)
         runOnUiThread {
