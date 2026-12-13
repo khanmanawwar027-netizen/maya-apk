@@ -445,7 +445,8 @@ class MainActivity : Activity() {
 {"name":"music","description":"Chal rahe gaane ko control karo: pause, play, next, previous ya stop.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["pause","play","next","previous","stop"]}},"required":["action"]}},
 {"name":"play_song","description":"Gaana seedha chalao (phone ka music app). Na chale to YouTube search khulta hai.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}},
 {"name":"change_voice","description":"Maya ki bolne ki awaaz badlo. next_voice ya previous_voice: phone ki awaazon me se agli ya pichli. faster ya slower: bolne ki speed. higher_pitch ya lower_pitch: awaaz patli ya bhaari. male_voice ya female_voice: ladke ya ladki jaisi awaaz. reset: pehle jaisi.","parameters":{"type":"object","properties":{"style":{"type":"string","enum":["next_voice","previous_voice","faster","slower","higher_pitch","lower_pitch","male_voice","female_voice","reset"]}},"required":["style"]}},
-{"name":"jarvis_mode","description":"Jarvis mode on ya off. On ho to British mard jaisi awaaz aur formal English me jawab.","parameters":{"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"]}}
+{"name":"jarvis_mode","description":"Jarvis mode on ya off. On ho to British mard jaisi awaaz aur formal English me jawab.","parameters":{"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"]}},
+{"name":"set_language","description":"Maya kis bhasha me bole ye badlo: hindi (Devanagari me), english ya hinglish.","parameters":{"type":"object","properties":{"language":{"type":"string","enum":["hindi","english","hinglish"]}},"required":["language"]}}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -672,6 +673,7 @@ class MainActivity : Activity() {
             }
             "change_voice" -> return changeVoice(a.optString("style", "reset"))
             "jarvis_mode" -> return setJarvis(a.optBoolean("on", true))
+            "set_language" -> return setLang(when (a.optString("language")) { "hindi" -> "hi"; "english" -> "en"; else -> "hinglish" })
         }
         return "Ye kaam Maya ke paas nahi hai: " + name
     }
@@ -771,8 +773,29 @@ class MainActivity : Activity() {
     }
 
     private fun jarvisNote(): String {
-        val on = getSharedPreferences("maya", Context.MODE_PRIVATE).getBoolean("jarvis", false)
-        return if (on) " Abhi Jarvis mode ON hai: hamesha chhote, formal English me jawab de, user ko sir bol, shaant aur thoda witty reh, Hinglish mat bol." else ""
+        val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("jarvis", false)) {
+            return " Abhi Jarvis mode ON hai: hamesha chhote, formal English me jawab de, user ko sir bol, shaant aur thoda witty reh, Hinglish mat bol."
+        }
+        val l = prefs.getString("lang", "hinglish")
+        if (l == "hi") {
+            return " Abhi se hamesha shuddh Hindi me, Devanagari lipi me jawab de, jaise: ठीक है, यूट्यूब खोल दिया। Roman akshar me Hindi mat likh. Par tool ko naam, app ya contact hamesha Roman (English) akshar me bhej."
+        }
+        if (l == "en") return " Abhi se hamesha simple English me jawab de."
+        return ""
+    }
+
+    private fun setLang(l: String): String {
+        if (tts == null) return "Awaaz engine abhi ready nahi hai."
+        val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("jarvis", false).putString("lang", l).putFloat("tts_rate", 1.0f).putFloat("tts_pitch", 1.0f).putInt("tts_voice", 0).apply()
+        applyVoice()
+        speakReply = true
+        return when (l) {
+            "hi" -> "ठीक है, अब मैं हिंदी में बोलूंगी।"
+            "en" -> "Okay, I will speak in English now."
+            else -> "Theek hai, ab main Hinglish me bolungi."
+        }
     }
 
     private fun voiceList(): List<android.speech.tts.Voice> {
@@ -799,6 +822,18 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
         t.setSpeechRate(prefs.getFloat("tts_rate", 1.0f))
         t.setPitch(prefs.getFloat("tts_pitch", 1.0f))
+        if (prefs.getString("lang", "hinglish") == "hi") {
+            val hv: List<android.speech.tts.Voice> = t.voices?.filter { v -> v.locale.language == "hi" }?.sortedBy { v -> v.name } ?: emptyList()
+            val ho = hv.filter { v -> !v.isNetworkConnectionRequired }
+            val hp = if (ho.isNotEmpty()) ho else hv
+            if (hp.isNotEmpty()) {
+                val hi = prefs.getInt("tts_voice", 0)
+                t.setVoice(hp[hi % hp.size])
+            } else {
+                t.setLanguage(Locale("hi", "IN"))
+            }
+            return
+        }
         if (prefs.getBoolean("jarvis", false)) {
             val jv = pickJarvis()
             if (jv != null) t.setVoice(jv) else t.setLanguage(Locale.UK)
@@ -815,9 +850,9 @@ class MainActivity : Activity() {
         if (tts == null) return "Awaaz engine abhi ready nahi hai."
         val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
         if (on) {
-            prefs.edit().putBoolean("jarvis", true).putFloat("tts_rate", 0.95f).putFloat("tts_pitch", 0.85f).apply()
+            prefs.edit().putBoolean("jarvis", true).putString("lang", "en").putFloat("tts_rate", 0.95f).putFloat("tts_pitch", 0.85f).apply()
         } else {
-            prefs.edit().putBoolean("jarvis", false).putFloat("tts_rate", 1.0f).putFloat("tts_pitch", 1.0f).putInt("tts_voice", 0).apply()
+            prefs.edit().putBoolean("jarvis", false).putString("lang", "hinglish").putFloat("tts_rate", 1.0f).putFloat("tts_pitch", 1.0f).putInt("tts_voice", 0).apply()
         }
         applyVoice()
         speakReply = true
