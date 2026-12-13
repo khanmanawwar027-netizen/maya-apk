@@ -59,6 +59,7 @@ class MainActivity : Activity() {
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale("hi", "IN")
+                applyVoice()
             }
         }
         val root = LinearLayout(this)
@@ -442,7 +443,9 @@ class MainActivity : Activity() {
 {"name":"send_sms","description":"Contact ko SMS seedha bhejo. Sirf tab jab naam aur message dono saaf hon.","parameters":{"type":"object","properties":{"name":{"type":"string"},"message":{"type":"string"}},"required":["name","message"]}},
 {"name":"brightness","description":"Screen brightness badlo. percent 0 se 100 ya direction up ya down (thoda badhao ya ghatao).","parameters":{"type":"object","properties":{"percent":{"type":"integer"},"direction":{"type":"string","enum":["up","down"]}}}},
 {"name":"music","description":"Chal rahe gaane ko control karo: pause, play, next, previous ya stop.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["pause","play","next","previous","stop"]}},"required":["action"]}},
-{"name":"play_song","description":"Gaana seedha chalao (phone ka music app). Na chale to YouTube search khulta hai.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}
+{"name":"play_song","description":"Gaana seedha chalao (phone ka music app). Na chale to YouTube search khulta hai.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}},
+{"name":"change_voice","description":"Maya ki bolne ki awaaz badlo. next_voice ya previous_voice: phone ki awaazon me se agli ya pichli. faster ya slower: bolne ki speed. higher_pitch ya lower_pitch: awaaz patli ya bhaari. male_voice ya female_voice: ladke ya ladki jaisi awaaz. reset: pehle jaisi.","parameters":{"type":"object","properties":{"style":{"type":"string","enum":["next_voice","previous_voice","faster","slower","higher_pitch","lower_pitch","male_voice","female_voice","reset"]}},"required":["style"]}},
+{"name":"jarvis_mode","description":"Jarvis mode on ya off. On ho to British mard jaisi awaaz aur formal English me jawab.","parameters":{"type":"object","properties":{"on":{"type":"boolean"}},"required":["on"]}}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -667,6 +670,8 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            "change_voice" -> return changeVoice(a.optString("style", "reset"))
+            "jarvis_mode" -> return setJarvis(a.optBoolean("on", true))
         }
         return "Ye kaam Maya ke paas nahi hai: " + name
     }
@@ -710,7 +715,7 @@ class MainActivity : Activity() {
                 "Message bhejne ko kahe to whatsapp_message use kar, wo sirf likhta hai. send_whatsapp tabhi jab user bhejne ko bole. " +
                 "Agar koi kaam kisi tool se nahi ho sakta to saaf bol ki ye abhi nahi ho sakta. Kabhi mat bol ki kaam ho gaya jab tak tool ne na kiya ho. " +
                 "SMS bhejne ko kahe to send_sms use kar, par sirf tab jab naam aur message dono saaf hon, warna pehle user se pooch le. sms_draft sirf tab jab user kahe ki likh do ya khud bhejunga. " +
-                "Abhi ka samay: " + now + "."
+                "Abhi ka samay: " + now + "." + jarvisNote()
             for (step in 0 until 6) {
                 val body = JSONObject()
                     .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
@@ -763,6 +768,126 @@ class MainActivity : Activity() {
             while (history.length() > n0) history.remove(history.length() - 1)
             return "ERR::" + e.message
         }
+    }
+
+    private fun jarvisNote(): String {
+        val on = getSharedPreferences("maya", Context.MODE_PRIVATE).getBoolean("jarvis", false)
+        return if (on) " Abhi Jarvis mode ON hai: hamesha chhote, formal English me jawab de, user ko sir bol, shaant aur thoda witty reh, Hinglish mat bol." else ""
+    }
+
+    private fun voiceList(): List<android.speech.tts.Voice> {
+        val all: List<android.speech.tts.Voice> = tts?.voices
+            ?.filter { v -> v.locale.language == "hi" || (v.locale.language == "en" && v.locale.country == "IN") }
+            ?.sortedBy { v -> v.name } ?: emptyList()
+        val off = all.filter { v -> !v.isNetworkConnectionRequired }
+        return if (off.isNotEmpty()) off else all
+    }
+
+    private fun pickJarvis(): android.speech.tts.Voice? {
+        val gb: List<android.speech.tts.Voice> = tts?.voices
+            ?.filter { v -> v.locale.language == "en" && v.locale.country == "GB" }
+            ?.sortedBy { v -> v.name } ?: emptyList()
+        if (gb.isEmpty()) return null
+        val male = gb.filter { v -> v.name.contains("gbb") || v.name.contains("gbd") || v.name.contains("rjs") }
+        val pool = if (male.isNotEmpty()) male else gb
+        val off = pool.filter { v -> !v.isNetworkConnectionRequired }
+        return if (off.isNotEmpty()) off[0] else pool[0]
+    }
+
+    private fun applyVoice() {
+        val t = tts ?: return
+        val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+        t.setSpeechRate(prefs.getFloat("tts_rate", 1.0f))
+        t.setPitch(prefs.getFloat("tts_pitch", 1.0f))
+        if (prefs.getBoolean("jarvis", false)) {
+            val jv = pickJarvis()
+            if (jv != null) t.setVoice(jv) else t.setLanguage(Locale.UK)
+            return
+        }
+        val list = voiceList()
+        if (list.isNotEmpty()) {
+            val idx = prefs.getInt("tts_voice", 0).coerceIn(0, list.size - 1)
+            t.setVoice(list[idx])
+        }
+    }
+
+    private fun setJarvis(on: Boolean): String {
+        if (tts == null) return "Awaaz engine abhi ready nahi hai."
+        val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+        if (on) {
+            prefs.edit().putBoolean("jarvis", true).putFloat("tts_rate", 0.95f).putFloat("tts_pitch", 0.85f).apply()
+        } else {
+            prefs.edit().putBoolean("jarvis", false).putFloat("tts_rate", 1.0f).putFloat("tts_pitch", 1.0f).putInt("tts_voice", 0).apply()
+        }
+        applyVoice()
+        speakReply = true
+        if (on) {
+            if (pickJarvis() != null) return "Jarvis mode on. At your service, sir."
+            return "Jarvis mode on, par is phone me British awaaz nahi mili. Settings me Google text to speech se English UK awaaz download karo."
+        }
+        return "Jarvis mode band. Maya wapas aa gayi."
+    }
+
+    private fun changeVoice(style: String): String {
+        if (tts == null) return "Awaaz engine abhi ready nahi hai."
+        val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+        val list = voiceList()
+        var rate = prefs.getFloat("tts_rate", 1.0f)
+        var pitch = prefs.getFloat("tts_pitch", 1.0f)
+        var idx = prefs.getInt("tts_voice", 0)
+        var msg = ""
+        when (style) {
+            "next_voice" -> {
+                if (list.isEmpty()) {
+                    msg = "Is phone me ek hi awaaz hai"
+                } else {
+                    idx = (idx + 1) % list.size
+                    msg = "Awaaz " + (idx + 1) + " of " + list.size
+                }
+            }
+            "previous_voice" -> {
+                if (list.isEmpty()) {
+                    msg = "Is phone me ek hi awaaz hai"
+                } else {
+                    idx = (idx - 1 + list.size) % list.size
+                    msg = "Awaaz " + (idx + 1) + " of " + list.size
+                }
+            }
+            "faster" -> {
+                rate = (rate + 0.2f).coerceAtMost(2.0f)
+                msg = "Awaaz tez kar di"
+            }
+            "slower" -> {
+                rate = (rate - 0.2f).coerceAtLeast(0.5f)
+                msg = "Awaaz dheemi kar di"
+            }
+            "higher_pitch" -> {
+                pitch = (pitch + 0.2f).coerceAtMost(2.0f)
+                msg = "Awaaz patli kar di"
+            }
+            "lower_pitch" -> {
+                pitch = (pitch - 0.2f).coerceAtLeast(0.5f)
+                msg = "Awaaz bhaari kar di"
+            }
+            "male_voice" -> {
+                pitch = 0.75f
+                msg = "Ladke jaisi awaaz laga di"
+            }
+            "female_voice" -> {
+                pitch = 1.15f
+                msg = "Ladki jaisi awaaz laga di"
+            }
+            else -> {
+                rate = 1.0f
+                pitch = 1.0f
+                idx = 0
+                msg = "Awaaz pehle jaisi kar di"
+            }
+        }
+        prefs.edit().putFloat("tts_rate", rate).putFloat("tts_pitch", pitch).putInt("tts_voice", idx).apply()
+        applyVoice()
+        speakReply = true
+        return msg + ". Ye meri nayi awaaz hai."
     }
 
     private fun torch(low: String): String {
