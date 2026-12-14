@@ -474,7 +474,12 @@ class MainActivity : Activity() {
 {"name":"settings_panel","description":"Phone ki settings ka page kholo (chalu ya band user khud karega).","parameters":{"type":"object","properties":{"page":{"type":"string","enum":["wifi","bluetooth","mobile_data","airplane","hotspot","display","sound","battery","location","apps","accessibility","main"]}},"required":["page"]}},
 {"name":"copy_text","description":"Diya hua text clipboard me copy karo.","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
 {"name":"open_website","description":"Koi website ya link kholo.","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}},
-{"name":"coin_dice","description":"Sikka uchhalo, pasa phenko ya random number chuno.","parameters":{"type":"object","properties":{"kind":{"type":"string","enum":["coin","dice","number"]},"max":{"type":"integer"}},"required":["kind"]}}
+{"name":"coin_dice","description":"Sikka uchhalo, pasa phenko ya random number chuno.","parameters":{"type":"object","properties":{"kind":{"type":"string","enum":["coin","dice","number"]},"max":{"type":"integer"}},"required":["kind"]}},
+{"name":"save_routine","description":"Naya routine save karo ya purana badlo. name chhota ho (jaise good night). steps me saare kaam saaf shabdon me likho, jaise torch band, brightness 20 percent, volume mute, subah 7 baje alarm.","parameters":{"type":"object","properties":{"name":{"type":"string"},"steps":{"type":"string"}},"required":["name","steps"]}},
+{"name":"run_routine","description":"Saved routine chalao. Iske steps milenge, unhe tool se ek ek karke chalao.","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}},
+{"name":"list_routines","description":"Saved routines ke naam batao."},
+{"name":"delete_routine","description":"Ek routine mita do. Sirf tab jab user saaf kahe.","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}},
+{"name":"add_event","description":"Calendar me event likho (Save user dabata hai). day_offset: 0 aaj, 1 kal, 2 parso.","parameters":{"type":"object","properties":{"title":{"type":"string"},"hour":{"type":"integer"},"minute":{"type":"integer"},"day_offset":{"type":"integer"},"duration_minutes":{"type":"integer"},"location":{"type":"string"}},"required":["title","hour"]}}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -496,7 +501,7 @@ class MainActivity : Activity() {
     }
 
     private fun execTool(name: String, a: JSONObject): String {
-        if (fromDirect && (name == "send_sms" || name == "sms_draft" || name == "whatsapp_message" || name == "send_whatsapp" || name == "call_contact" || name == "clear_notes" || name == "lock_screen")) {
+        if (fromDirect && (name == "send_sms" || name == "sms_draft" || name == "whatsapp_message" || name == "send_whatsapp" || name == "call_contact" || name == "clear_notes" || name == "delete_routine" || name == "lock_screen")) {
             return "Ye kaam seedha bolne par nahi hoga. Pehle Maya bolo, phir command do."
         }
         when (name) {
@@ -930,6 +935,68 @@ class MainActivity : Activity() {
                     else -> if (r.nextBoolean()) "Sikka: chhaap (heads)" else "Sikka: patt (tails)"
                 }
             }
+            "save_routine" -> {
+                val nm = a.optString("name").trim().lowercase()
+                val steps = a.optString("steps").trim()
+                if (nm.isEmpty() || steps.isEmpty()) return "Routine ka naam aur steps batao."
+                val r = loadRoutines()
+                r.put(nm, steps)
+                getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putString("routines", r.toString()).apply()
+                return "Routine " + nm + " save ho gaya: " + steps
+            }
+            "run_routine" -> {
+                val nm = a.optString("name").trim().lowercase()
+                val r = loadRoutines()
+                var found: String? = null
+                val ks = r.keys()
+                while (ks.hasNext()) {
+                    val k0 = ks.next()
+                    if (k0 == nm || k0.contains(nm) || nm.contains(k0)) {
+                        found = k0
+                        break
+                    }
+                }
+                if (found == null) return "Is naam ka routine nahi mila."
+                return "Routine " + found + " ke steps: " + r.getString(found) + ". Ab ye saare kaam tool se ek ek karke kar."
+            }
+            "list_routines" -> {
+                val r = loadRoutines()
+                if (r.length() == 0) return "Abhi koi routine save nahi hai."
+                val names = ArrayList<String>()
+                val ks = r.keys()
+                while (ks.hasNext()) names.add(ks.next())
+                return "Routines: " + names.joinToString(", ")
+            }
+            "delete_routine" -> {
+                val nm = a.optString("name").trim().lowercase()
+                val r = loadRoutines()
+                if (!r.has(nm)) return "Is naam ka routine nahi mila."
+                r.remove(nm)
+                getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putString("routines", r.toString()).apply()
+                return "Routine " + nm + " mita diya."
+            }
+            "add_event" -> {
+                val cal = java.util.Calendar.getInstance()
+                cal.set(java.util.Calendar.HOUR_OF_DAY, a.optInt("hour", 9).coerceIn(0, 23))
+                cal.set(java.util.Calendar.MINUTE, a.optInt("minute", 0).coerceIn(0, 59))
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                cal.add(java.util.Calendar.DAY_OF_YEAR, a.optInt("day_offset", 0).coerceIn(0, 365))
+                val start = cal.timeInMillis
+                val end = start + a.optInt("duration_minutes", 60).coerceIn(5, 1440) * 60000L
+                val i = Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
+                i.putExtra(android.provider.CalendarContract.Events.TITLE, a.optString("title", "Event"))
+                val loc = a.optString("location", "")
+                if (loc.isNotEmpty()) i.putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, loc)
+                i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                i.putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, end)
+                try {
+                    startActivity(i)
+                    return "Calendar me event likh diya. Save aap dabao."
+                } catch (e: Exception) {
+                    return "Calendar nahi khula: " + e.message
+                }
+            }
         }
         return "Ye kaam Maya ke paas nahi hai: " + name
     }
@@ -981,8 +1048,8 @@ class MainActivity : Activity() {
                 "Agar koi kaam kisi tool se nahi ho sakta to saaf bol ki ye abhi nahi ho sakta. Kabhi mat bol ki kaam ho gaya jab tak tool ne na kiya ho. " +
                 "SMS bhejne ko kahe to send_sms use kar, par sirf tab jab naam aur message dono saaf hon, warna pehle user se pooch le. sms_draft sirf tab jab user kahe ki likh do ya khud bhejunga. " +
                 "Agar user ka message [seedha] se shuru ho, to wo hamesha chalne wale mic se aaya hai: sirf tab kaam kar ya jawab de jab wo saaf Maya ke liye command ya sawal ho. Aas-paas ki baat, TV ya adhoori baat ho to sirf IGNORE likh aur kuch mat kar. " +
-                "Abhi ka samay: " + now + nameNote() + "." + jarvisNote() + personalityNote()
-            for (step in 0 until 6) {
+                "Abhi ka samay: " + now + routinesNote() + nameNote() + "." + jarvisNote() + personalityNote()
+            for (step in 0 until 10) {
                 val body = JSONObject()
                     .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
                     .put("contents", history)
@@ -1339,6 +1406,24 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             return "Mausam nahi mil paaya: " + e.message
         }
+    }
+
+    private fun loadRoutines(): JSONObject {
+        val prefs = getSharedPreferences("maya", Context.MODE_PRIVATE)
+        return try {
+            JSONObject(prefs.getString("routines", "{}"))
+        } catch (e: Exception) {
+            JSONObject()
+        }
+    }
+
+    private fun routinesNote(): String {
+        val r = loadRoutines()
+        if (r.length() == 0) return ""
+        val names = ArrayList<String>()
+        val ks = r.keys()
+        while (ks.hasNext()) names.add(ks.next())
+        return " Saved routines: " + names.joinToString(", ") + ". Jab user inme se kisi ka naam bole, run_routine use kar aur uske steps tool se ek ek karke chala."
     }
 
     private fun torch(low: String): String {
