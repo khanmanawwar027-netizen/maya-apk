@@ -1048,6 +1048,7 @@ class MainActivity : Activity() {
                 "Agar koi kaam kisi tool se nahi ho sakta to saaf bol ki ye abhi nahi ho sakta. Kabhi mat bol ki kaam ho gaya jab tak tool ne na kiya ho. " +
                 "SMS bhejne ko kahe to send_sms use kar, par sirf tab jab naam aur message dono saaf hon, warna pehle user se pooch le. sms_draft sirf tab jab user kahe ki likh do ya khud bhejunga. " +
                 "Agar user ka message [seedha] se shuru ho, to wo hamesha chalne wale mic se aaya hai: sirf tab kaam kar ya jawab de jab wo saaf Maya ke liye command ya sawal ho. Aas-paas ki baat, TV ya adhoori baat ho to sirf IGNORE likh aur kuch mat kar. " +
+                "Agar user ek saath kai kaam bole (jaise torch band, volume mute aur alarm), to saare kaam ek ek karke tool se chala. Ek kaam ke baad ruk mat, jab tak sab kaam na ho jayein. Ek hi baar me kai tool call kar sakti hai. Jo kaam na ho paaye use saaf batao. " +
                 "Abhi ka samay: " + now + routinesNote() + nameNote() + "." + jarvisNote() + personalityNote()
             for (step in 0 until 10) {
                 val body = JSONObject()
