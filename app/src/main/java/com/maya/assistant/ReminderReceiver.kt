@@ -57,6 +57,9 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = context.getSharedPreferences("maya", Context.MODE_PRIVATE)
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            if (prefs.getBoolean("hey_on", true)) {
+                bootNote(context)
+            }
             if (prefs.getBoolean("brief_on", false)) {
                 schedule(context, 7, nextBriefTime(prefs.getInt("brief_h", 7), prefs.getInt("brief_m", 0)), "brief", "")
             }
@@ -76,6 +79,20 @@ class ReminderReceiver : BroadcastReceiver() {
         }
         showNote(context, title, shown)
         say(context, spoken)
+    }
+
+    private fun bootNote(ctx: Context) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel(CH, "Maya yaad dilana", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(ctx, CH)
+            .setContentTitle("Maya ko chalu karo")
+            .setContentText("Sunna shuru karne ke liye yahan dabao.")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(4242, n)
     }
 
     private fun showNote(ctx: Context, title: String, text: String) {

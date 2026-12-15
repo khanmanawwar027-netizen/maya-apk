@@ -36,6 +36,14 @@ class MayaService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        try {
+            val on = getSharedPreferences("maya", MODE_PRIVATE).getBoolean("hey_on", true)
+            if (on && !ListenService.running &&
+                checkSelfPermission("android.permission.RECORD_AUDIO") == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startForegroundService(Intent(this, ListenService::class.java))
+            }
+        } catch (e: Exception) {
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}

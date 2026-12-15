@@ -38,6 +38,7 @@ class ListenService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "STOP") {
+            getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putBoolean("hey_on", false).apply()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -60,6 +61,7 @@ class ListenService : Service() {
             startForeground(1, n)
         }
         running = true
+        nm.cancel(4242)
         val pm0 = getSystemService(Context.POWER_SERVICE) as PowerManager
         if (cpuLock == null) {
             cpuLock = pm0.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "maya:listen")
@@ -163,6 +165,12 @@ class ListenService : Service() {
     }
 
     private fun buzz() {
+        try {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70)
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 150)
+            Handler(Looper.getMainLooper()).postDelayed({ tg.release() }, 400)
+        } catch (e: Exception) {
+        }
         try {
             val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             v.vibrate(VibrationEffect.createOneShot(150, VibrationEffect.DEFAULT_AMPLITUDE))

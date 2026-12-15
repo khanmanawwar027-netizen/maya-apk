@@ -97,6 +97,26 @@ class MainActivity : Activity() {
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(row)
         setContentView(root)
+        if (getSharedPreferences("maya", Context.MODE_PRIVATE).getBoolean("hey_on", true) && !ListenService.running) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                try {
+                    startForegroundService(Intent(this, ListenService::class.java))
+                    hey.text = "Hey Maya: ON (band karne ko dabao)"
+                    val pmz = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                    val bp = getSharedPreferences("maya", Context.MODE_PRIVATE)
+                    if (!pmz.isIgnoringBatteryOptimizations(packageName) && !bp.getBoolean("batt_asked", false)) {
+                        bp.edit().putBoolean("batt_asked", true).apply()
+                        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + packageName)))
+                    }
+                } catch (e: Exception) {
+                }
+            } else {
+                val need0 = ArrayList<String>()
+                need0.add(Manifest.permission.RECORD_AUDIO)
+                if (Build.VERSION.SDK_INT >= 33) need0.add(Manifest.permission.POST_NOTIFICATIONS)
+                requestPermissions(need0.toTypedArray(), 9)
+            }
+        }
         say("Maya: Namaste! Upar API key daalo. Mic dabake bolo, jaise: riyaz ko call karo, 5 minute ka timer lagao, torch on karo, youtube kholo.")
         btn.setOnClickListener { send() }
         mic.setOnClickListener { listen() }
@@ -155,6 +175,13 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 9 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+            getSharedPreferences("maya", Context.MODE_PRIVATE).getBoolean("hey_on", true) && !ListenService.running) {
+            try {
+                startForegroundService(Intent(this, ListenService::class.java))
+            } catch (e: Exception) {
+            }
+        }
         val name = pendingCall
         pendingCall = null
         if (name != null) {
@@ -397,6 +424,7 @@ class MainActivity : Activity() {
     private fun toggleHey(b: Button) {
         if (ListenService.running) {
             startService(Intent(this, ListenService::class.java).setAction("STOP"))
+            getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putBoolean("hey_on", false).apply()
             b.text = "Hey Maya: OFF (chalu karne ko dabao)"
             return
         }
@@ -422,6 +450,7 @@ class MainActivity : Activity() {
         }
         startForegroundService(Intent(this, ListenService::class.java))
         b.text = "Hey Maya: ON (band karne ko dabao)"
+        getSharedPreferences("maya", Context.MODE_PRIVATE).edit().putBoolean("hey_on", true).apply()
         say("Maya: Ab 'maya youtube kholo' bolke command do.")
     }
 
