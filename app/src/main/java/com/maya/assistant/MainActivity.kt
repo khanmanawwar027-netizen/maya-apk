@@ -508,7 +508,11 @@ class MainActivity : Activity() {
 {"name":"run_routine","description":"Saved routine chalao. Iske steps milenge, unhe tool se ek ek karke chalao.","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}},
 {"name":"list_routines","description":"Saved routines ke naam batao."},
 {"name":"delete_routine","description":"Ek routine mita do. Sirf tab jab user saaf kahe.","parameters":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}},
-{"name":"add_event","description":"Calendar me event likho (Save user dabata hai). day_offset: 0 aaj, 1 kal, 2 parso.","parameters":{"type":"object","properties":{"title":{"type":"string"},"hour":{"type":"integer"},"minute":{"type":"integer"},"day_offset":{"type":"integer"},"duration_minutes":{"type":"integer"},"location":{"type":"string"}},"required":["title","hour"]}}
+{"name":"add_event","description":"Calendar me event likho (Save user dabata hai). day_offset: 0 aaj, 1 kal, 2 parso.","parameters":{"type":"object","properties":{"title":{"type":"string"},"hour":{"type":"integer"},"minute":{"type":"integer"},"day_offset":{"type":"integer"},"duration_minutes":{"type":"integer"},"location":{"type":"string"}},"required":["title","hour"]}},
+{"name":"tap_label","description":"Screen par jis button, icon ya text ka naam diya hai use dabao (jaise Search, Like, Follow, Message). Pehle read_screen se naam dekh sakti hai. Paise, order, delete jaise button nahi dabane.","parameters":{"type":"object","properties":{"label":{"type":"string"}},"required":["label"]}},
+{"name":"type_text","description":"Jo text box chuna hua hai ya screen par dikh raha hai usme text likho. submit true ho to Enter ya Search bhi dabao. Password wale box me nahi.","parameters":{"type":"object","properties":{"text":{"type":"string"},"submit":{"type":"boolean"}},"required":["text"]}},
+{"name":"tap_screen","description":"Screen par ek jagah tap karo. x_percent aur y_percent 0 se 100 (0,0 upar-baayen, 100,100 neeche-daayen). taps 2 ho to double tap (jaise like).","parameters":{"type":"object","properties":{"x_percent":{"type":"number"},"y_percent":{"type":"number"},"taps":{"type":"integer"}},"required":["x_percent","y_percent"]}},
+{"name":"scroll_page","description":"Normal page ya list scroll karo (reels ke liye scroll tool use kar). down: neeche ka hissa dikhao, up: upar ka, left ya right: agla ya pichla page.","parameters":{"type":"object","properties":{"direction":{"type":"string","enum":["down","up","left","right"]}},"required":["direction"]}}
 ]}]"""
 
     private fun openAnyApp(name: String): String {
@@ -1031,6 +1035,7 @@ class MainActivity : Activity() {
     }
 
     private fun runTool(name: String, a: JSONObject): String {
+        if (name == "tap_label" || name == "type_text" || name == "tap_screen" || name == "scroll_page") return uiAction(name, a)
         if (name == "weather") return weatherFor(a.optString("city", ""))
         if (name == "read_screen") {
             val sv = svc() ?: return "Accessibility ON karo, tabhi screen padh paungi."
@@ -1078,8 +1083,9 @@ class MainActivity : Activity() {
                 "SMS bhejne ko kahe to send_sms use kar, par sirf tab jab naam aur message dono saaf hon, warna pehle user se pooch le. sms_draft sirf tab jab user kahe ki likh do ya khud bhejunga. " +
                 "Agar user ka message [seedha] se shuru ho, to wo hamesha chalne wale mic se aaya hai: sirf tab kaam kar ya jawab de jab wo saaf Maya ke liye command ya sawal ho. Aas-paas ki baat, TV ya adhoori baat ho to sirf IGNORE likh aur kuch mat kar. " +
                 "Agar user ek saath kai kaam bole (jaise torch band, volume mute aur alarm), to saare kaam ek ek karke tool se chala. Ek kaam ke baad ruk mat, jab tak sab kaam na ho jayein. Ek hi baar me kai tool call kar sakti hai. Jo kaam na ho paaye use saaf batao. " +
+                "Kisi bhi app ko chalane ke liye: pehle read_screen se dekh ki screen par kya hai, phir tap_label (button ka naam jaisa screen par likha hai), type_text, scroll_page se ek ek step chal. Zaroorat ho to har step ke baad read_screen kar. Button na mile to saaf bol, andaaza mat laga. Paise, order, delete, password ya OTP wale kaam kabhi mat kar, user ko khud karne bol. " +
                 "Abhi ka samay: " + now + routinesNote() + nameNote() + "." + jarvisNote() + personalityNote()
-            for (step in 0 until 10) {
+            for (step in 0 until 16) {
                 val body = JSONObject()
                     .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
                     .put("contents", history)
@@ -1454,6 +1460,59 @@ class MainActivity : Activity() {
         val ks = r.keys()
         while (ks.hasNext()) names.add(ks.next())
         return " Saved routines: " + names.joinToString(", ") + ". Jab user inme se kisi ka naam bole, run_routine use kar aur uske steps tool se ek ek karke chala."
+    }
+
+    @Volatile
+    private var inFront = false
+
+    override fun onResume() {
+        super.onResume()
+        inFront = true
+    }
+
+    override fun onPause() {
+        inFront = false
+        super.onPause()
+    }
+
+    private fun toBackIfFront() {
+        if (inFront) {
+            runOnUiThread { moveTaskToBack(true) }
+            Thread.sleep(1000)
+        }
+    }
+
+    private val blockedWords = setOf("pay", "payment", "payments", "transfer", "buy", "purchase", "order",
+        "delete", "erase", "uninstall", "reset", "checkout", "bhugtan", "kharido")
+
+    private fun uiAction(name: String, a: JSONObject): String {
+        if (fromDirect) return "Ye kaam seedha bolne par nahi hoga. Pehle Maya bolo, phir command do."
+        val sv = svc() ?: return "Accessibility ON karo, tabhi ye kar paungi."
+        toBackIfFront()
+        if (sv.isPaymentApp()) return "Ye paise ya bank wali app lag rahi hai, yahan main kuch nahi dabaungi. Aap khud karo."
+        var res = ""
+        if (name == "tap_label") {
+            val label = a.optString("label").trim()
+            if (label.isEmpty()) return "Kaunsa button dabana hai?"
+            val low = label.lowercase()
+            val words = low.split(Regex("[^a-z]+")).filter { w -> w.isNotEmpty() }
+            if (words.any { w -> blockedWords.contains(w) } || low.contains("send money") || low.contains("place order")) {
+                return "Ye zaroori button hai (" + label + "), ise aap khud dabao."
+            }
+            res = if (sv.clickContains(low)) label + " dabaya." else label + " naam ka button screen par nahi mila."
+        } else if (name == "type_text") {
+            val t = a.optString("text")
+            if (t.isEmpty()) return "Kya likhna hai?"
+            res = sv.typeText(t, a.optBoolean("submit", false))
+        } else if (name == "tap_screen") {
+            sv.tapAt(a.optDouble("x_percent", 50.0), a.optDouble("y_percent", 50.0), a.optInt("taps", 1))
+            res = "Tap kar diya."
+        } else {
+            sv.swipeDir(a.optString("direction", "down"))
+            res = "Scroll kar diya."
+        }
+        Thread.sleep(800)
+        return res
     }
 
     private fun torch(low: String): String {

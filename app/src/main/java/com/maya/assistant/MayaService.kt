@@ -144,6 +144,113 @@ class MayaService : AccessibilityService() {
         for (i in 0 until n.childCount) collectText(n.getChild(i), sb, depth + 1)
     }
 
+    fun isPaymentApp(): Boolean {
+        val pkg = rootInActiveWindow?.packageName?.toString() ?: return false
+        val p = pkg.lowercase()
+        return p.contains("paisa") || p.contains("phonepe") || p.contains("paytm") || p.contains("upi") ||
+            p.contains("bank") || p.contains("wallet") || p.contains("bhim") || p.contains("paypal") || p.contains("razorpay")
+    }
+
+    private fun findBy(n: AccessibilityNodeInfo?, label: String, exact: Boolean, depth: Int): AccessibilityNodeInfo? {
+        if (n == null || depth > 30) return null
+        if (n.isVisibleToUser && !n.isPassword) {
+            val t = n.text?.toString()?.lowercase() ?: ""
+            val d = n.contentDescription?.toString()?.lowercase() ?: ""
+            val hit = if (exact) (t == label || d == label) else ((t.isNotEmpty() && t.contains(label)) || (d.isNotEmpty() && d.contains(label)))
+            if (hit) return n
+        }
+        for (i in 0 until n.childCount) {
+            val r = findBy(n.getChild(i), label, exact, depth + 1)
+            if (r != null) return r
+        }
+        return null
+    }
+
+    fun clickContains(label: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val n = findBy(root, label, true, 0) ?: findBy(root, label, false, 0) ?: return false
+        var cur: AccessibilityNodeInfo? = n
+        var hops = 0
+        while (cur != null && hops < 6) {
+            if (cur.isClickable) return cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            cur = cur.parent
+            hops++
+        }
+        val r = android.graphics.Rect()
+        n.getBoundsInScreen(r)
+        tapPx(r.exactCenterX(), r.exactCenterY(), 1)
+        return true
+    }
+
+    private fun tapPx(x: Float, y: Float, taps: Int) {
+        val p = Path()
+        p.moveTo(x, y)
+        val b = GestureDescription.Builder()
+        b.addStroke(GestureDescription.StrokeDescription(p, 0, 60))
+        if (taps >= 2) {
+            val p2 = Path()
+            p2.moveTo(x, y)
+            b.addStroke(GestureDescription.StrokeDescription(p2, 150, 60))
+        }
+        val g = b.build()
+        handler.post { dispatchGesture(g, null, null) }
+    }
+
+    fun tapAt(xPct: Double, yPct: Double, taps: Int) {
+        val dm = resources.displayMetrics
+        val x = (dm.widthPixels * xPct.coerceIn(0.0, 100.0) / 100.0).toFloat()
+        val y = (dm.heightPixels * yPct.coerceIn(0.0, 100.0) / 100.0).toFloat()
+        tapPx(x, y, taps)
+    }
+
+    fun swipeDir(dir: String) {
+        val dm = resources.displayMetrics
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        val p = Path()
+        if (dir == "up") {
+            p.moveTo(w / 2, h * 0.3f)
+            p.lineTo(w / 2, h * 0.75f)
+        } else if (dir == "left") {
+            p.moveTo(w * 0.8f, h / 2)
+            p.lineTo(w * 0.2f, h / 2)
+        } else if (dir == "right") {
+            p.moveTo(w * 0.2f, h / 2)
+            p.lineTo(w * 0.8f, h / 2)
+        } else {
+            p.moveTo(w / 2, h * 0.75f)
+            p.lineTo(w / 2, h * 0.3f)
+        }
+        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 300)).build()
+        handler.post { dispatchGesture(g, null, null) }
+    }
+
+    private fun findEditable(n: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+        if (n == null || depth > 30) return null
+        if (n.isEditable && n.isVisibleToUser) return n
+        for (i in 0 until n.childCount) {
+            val r = findEditable(n.getChild(i), depth + 1)
+            if (r != null) return r
+        }
+        return null
+    }
+
+    fun typeText(text: String, submit: Boolean): String {
+        val root = rootInActiveWindow ?: return "Screen nahi mili."
+        var node: AccessibilityNodeInfo? = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (node == null || !node.isEditable) node = findEditable(root, 0)
+        if (node == null) return "Koi text box nahi mila. Pehle text box par tap karo."
+        if (node.isPassword) return "Ye password wala box hai, yahan main nahi likhungi."
+        val args = android.os.Bundle()
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!ok) return "Text likh nahi paayi."
+        if (submit && android.os.Build.VERSION.SDK_INT >= 30) {
+            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        }
+        return "Likh diya: " + text
+    }
+
     fun goBack() {
         performGlobalAction(GLOBAL_ACTION_BACK)
     }
