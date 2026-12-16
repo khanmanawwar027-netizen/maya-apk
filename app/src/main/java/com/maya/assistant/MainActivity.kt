@@ -419,6 +419,8 @@ class MainActivity : Activity() {
             return
         }
         process(c)
+        later(250) { moveTaskToBack(true) }
+        overridePendingTransition(0, 0)
     }
 
     private fun toggleHey(b: Button) {

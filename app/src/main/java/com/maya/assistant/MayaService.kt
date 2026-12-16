@@ -236,14 +236,31 @@ class MayaService : AccessibilityService() {
     }
 
     fun typeText(text: String, submit: Boolean): String {
-        val root = rootInActiveWindow ?: return "Screen nahi mili."
+        var root = rootInActiveWindow ?: return "Screen nahi mili."
         var node: AccessibilityNodeInfo? = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (node == null || !node.isEditable) node = findEditable(root, 0)
+        if (node == null) {
+            if (clickContains("search")) {
+                Thread.sleep(900)
+                root = rootInActiveWindow ?: return "Screen nahi mili."
+                node = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (node == null || !node.isEditable) node = findEditable(root, 0)
+            }
+        }
         if (node == null) return "Koi text box nahi mila. Pehle text box par tap karo."
         if (node.isPassword) return "Ye password wala box hai, yahan main nahi likhungi."
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        Thread.sleep(300)
         val args = android.os.Bundle()
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-        val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        var ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!ok) {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("maya", text))
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        }
         if (!ok) return "Text likh nahi paayi."
         if (submit && android.os.Build.VERSION.SDK_INT >= 30) {
             node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
